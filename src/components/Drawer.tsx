@@ -226,8 +226,10 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
 function DisposForm() {
   const { S, roster, me, can, patchState, toast } = useApp();
   const mine = roster.find((p) => p.id === me.playerId);
-  const [curP, setCurP] = useState(mine?.id || roster[0]?.id || "");
-  const editable = can("coach") || curP === me.playerId;
+  const staff = can("coach");
+  const [pick, setCurP] = useState(mine?.id || roster[0]?.id || "");
+  // Un joueur ne voit et ne modifie ici que ses propres dispos (celles des autres sont dans l'Aperçu).
+  const curP = staff ? pick : mine?.id || "";
   const a = S.avail[curP] || {};
   const cyc = async (di: number, si: number) => {
     const k = `${di}-${si}`;
@@ -240,16 +242,22 @@ function DisposForm() {
     }
   };
   if (!roster.length) return <p className="mut">Aucun joueur dans l’équipe.</p>;
+  if (!staff && !mine) {
+    return <p className="mut">Ton compte n’est lié à aucun joueur du roster : demande à un admin de le faire (Admin → Membres → Joueur lié) pour renseigner tes dispos.</p>;
+  }
   return (
     <>
-      <div className="row">
-        <b>Joueur</b>
-        <select value={curP} onChange={(e) => setCurP(e.target.value)}>
-          {roster.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role}){p.id === me.playerId ? " — moi" : ""}</option>)}
-        </select>
-      </div>
-      {!me.playerId && !can("coach") && <p className="mut">Ton compte n’est lié à aucun joueur : demande à un admin de le faire pour modifier tes dispos.</p>}
-      <p className="mut">{editable ? "Clique sur un créneau : ✓ dispo, ~ peut-être, ✗ indispo, puis vide." : "Lecture seule : tu ne peux modifier que tes propres disponibilités."}</p>
+      {staff ? (
+        <div className="row">
+          <b>Joueur</b>
+          <select value={curP} onChange={(e) => setCurP(e.target.value)}>
+            {roster.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role}){p.id === me.playerId ? " — moi" : ""}</option>)}
+          </select>
+        </div>
+      ) : (
+        <div className="row"><b>Mes disponibilités</b><span className="mut">· {mine!.name} ({mine!.role})</span></div>
+      )}
+      <p className="mut">Clique sur un créneau : ✓ dispo, ~ peut-être, ✗ indispo, puis vide.{staff ? "" : " Les dispos de toute l’équipe sont visibles dans le planning de l’Aperçu."}</p>
       <div className="scroll">
         <table>
           <tbody>
@@ -259,7 +267,7 @@ function DisposForm() {
                 <th>{s}</th>
                 {DAYS.map((d, di) => {
                   const v = a[`${di}-${si}`] || 0;
-                  return <td key={d}><button className={`cell s${v}`} disabled={!editable} onClick={() => cyc(di, si)}>{ST[v]}</button></td>;
+                  return <td key={d}><button className={`cell s${v}`} onClick={() => cyc(di, si)}>{ST[v]}</button></td>;
                 })}
               </tr>
             ))}
