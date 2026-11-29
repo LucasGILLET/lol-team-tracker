@@ -2,9 +2,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useApp, type DrTab } from "../lib/ctx";
-import { DAYS, fT, fmtOf, pT, SLOTS } from "../lib/format";
+import { DAYS, fT, fmtOf, isoD, pT, SLOTS } from "../lib/format";
 import { canonChamp } from "../lib/dd";
-import { ROLES, type Game, type Pick, type Player, type Series, type Side } from "../lib/types";
+import { ROLES, type Game, type Pick, type Planned, type Player, type Series, type Side } from "../lib/types";
 import { ChampInput } from "./ChampInput";
 import { RoleIcon } from "./icons";
 
@@ -15,7 +15,7 @@ export function Drawer({ open, tab, editId, onTab, onClose }: {
 }) {
   const { can } = useApp();
   const T: [DrTab, string][] = can("coach")
-    ? [["scrim", "Scrim"], ["tournoi", "Tournoi / ligue"], ["dispos", "Disponibilités"], ["equipe", "Équipe"], ["compte", "Mon compte"]]
+    ? [["planifier", "Planifier"], ["scrim", "Résultat scrim"], ["tournoi", "Résultat tournoi"], ["dispos", "Disponibilités"], ["equipe", "Équipe"], ["compte", "Mon compte"]]
     : [["dispos", "Disponibilités"], ["compte", "Mon compte"]];
   const cur = T.some(([k]) => k === tab) ? tab : T[0][0];
   return (
@@ -26,6 +26,7 @@ export function Drawer({ open, tab, editId, onTab, onClose }: {
         <div id="drt">{T.map(([k, v]) => <button key={k} className={k === cur ? "on" : ""} onClick={() => onTab(k)}>{v}</button>)}</div>
         <div id="drb">
           {open && (cur === "scrim" || cur === "tournoi") && <SeriesForm key={cur + (editId || "new")} tournoi={cur === "tournoi"} editId={editId} onDone={onClose} />}
+          {open && cur === "planifier" && <PlanForm key={editId || "new"} editId={editId} />}
           {open && cur === "dispos" && <DisposForm />}
           {open && cur === "equipe" && <TeamForm />}
           {open && cur === "compte" && <AccountForm />}
@@ -57,7 +58,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
     const pl = S.players.find((x) => x.id === p.pid);
     if (pl && !players.some((x) => x.id === pl.id)) players.push(pl);
   }));
-  const [date, setDate] = useState(es?.date || new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(es?.date || isoD(new Date()));
   const [opp, setOpp] = useState(es?.opp || "");
   const [comp, setComp] = useState(es?.comp || "");
   const [phase, setPhase] = useState(es?.phase || "");
@@ -218,6 +219,94 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         <button className="pri wide" disabled={busy} onClick={save}>{es ? "Enregistrer les modifications" : tournoi ? "Enregistrer le match" : "Enregistrer le scrim"}</button>
         {es && <button className="del" onClick={del}>{tournoi ? "Supprimer ce match" : "Supprimer ce scrim"}</button>}
       </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ planification (coach)
+function PlanForm({ editId }: { editId: string | null }) {
+  const { S, reload, toast } = useApp();
+  const existing = editId && !editId.startsWith("new:") ? S.planned.find((p) => p.id === editId) : undefined;
+  const presetKind = editId?.startsWith("new:") ? (editId.slice(4) as Planned["kind"]) : "scrim";
+  const blank = (): Planned => ({ id: "", kind: presetKind, date: isoD(new Date()), time: "20:00", opp: "", opgg: "", fmt: presetKind === "tournoi" ? 1 : 3, comp: "", phase: "", notes: "" });
+  const [f, setF] = useState<Planned>(existing ? { ...existing } : blank());
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof Planned>(k: K, v: Planned[K]) => setF((x) => ({ ...x, [k]: v }));
+  const today = isoD(new Date());
+  const upcoming = S.planned.filter((p) => p.date >= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const opps = [...new Set([...S.scrims, ...S.tournois, ...S.planned].map((s) => s.opp))];
+  const comps = [...new Set([...S.tournois, ...S.planned].map((s) => s.comp).filter(Boolean))];
+
+  const save = async () => {
+    if (!f.opp.trim()) { alert("Indique l’adversaire."); return; }
+    if (f.opgg && !/^https:\/\//.test(f.opgg.trim())) { alert("Le lien doit commencer par https://"); return; }
+    setBusy(true);
+    try {
+      await api("PUT", "/api/planned", { ...f, id: f.id || undefined, opp: f.opp.trim(), opgg: f.opgg.trim() });
+      await reload();
+      toast(f.id ? "Modifié." : f.kind === "tournoi" ? "Match planifié." : "Scrim planifié.");
+      setF(blank());
+    } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  const del = async (p: Planned) => {
+    if (!confirm(`Supprimer ${p.kind === "tournoi" ? "le match" : "le scrim"} contre ${p.opp} du ${p.date.split("-").reverse().join("/")} ?`)) return;
+    try {
+      await api("DELETE", `/api/planned/${encodeURIComponent(p.id)}`);
+      await reload();
+      if (f.id === p.id) setF(blank());
+      toast("Supprimé.");
+    } catch (e) { toast((e as Error).message, "err"); }
+  };
+
+  return (
+    <>
+      <p className="mut" style={{ marginTop: 0 }}>Prévois un scrim ou un match : il apparaît dans le planning de l’Aperçu pour toute l’équipe. Le résultat se saisit (ou s’importe) après la partie.</p>
+      <h2 style={{ marginTop: 0 }}>{f.id ? `Modifier : ${f.opp}` : "Nouveau"}</h2>
+      <div className="row">
+        <select value={f.kind} onChange={(e) => { const k = e.target.value as Planned["kind"]; set("kind", k); if (k === "tournoi" && f.fmt === 3) set("fmt", 1); }}>
+          <option value="scrim">Scrim</option><option value="tournoi">Match de tournoi / ligue</option>
+        </select>
+        <input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} />
+        <input type="time" value={f.time} onChange={(e) => set("time", e.target.value)} title="Heure de début" />
+        <select value={String(f.fmt)} onChange={(e) => set("fmt", +e.target.value)}>
+          <option value="1">BO1</option><option value="3">BO3</option><option value="5">BO5</option>
+        </select>
+      </div>
+      <div className="row">
+        <input list="plan-opps" placeholder="Équipe adverse *" value={f.opp} onChange={(e) => set("opp", e.target.value)} style={{ flex: 1, minWidth: 200 }} />
+        <datalist id="plan-opps">{opps.map((o) => <option key={o} value={o} />)}</datalist>
+        <input placeholder="Lien op.gg de l’équipe adverse (https://…)" value={f.opgg} onChange={(e) => set("opgg", e.target.value)} style={{ flex: 2, minWidth: 260 }} />
+      </div>
+      {f.kind === "tournoi" && (
+        <div className="row">
+          <input list="plan-comps" placeholder="Compétition (ex. Division 2)" value={f.comp} onChange={(e) => set("comp", e.target.value)} />
+          <datalist id="plan-comps">{comps.map((o) => <option key={o} value={o} />)}</datalist>
+          <input placeholder="Phase (ex. Journée 3)" value={f.phase} onChange={(e) => set("phase", e.target.value)} />
+        </div>
+      )}
+      <div className="row"><input placeholder="Notes (ex. side imposé, contact Discord…)" value={f.notes} onChange={(e) => set("notes", e.target.value)} style={{ flex: 1 }} /></div>
+      <div className="row">
+        <button className="pri" disabled={busy} onClick={save}>{f.id ? "Enregistrer les modifications" : f.kind === "tournoi" ? "Planifier le match" : "Planifier le scrim"}</button>
+        {f.id && <button onClick={() => setF(blank())}>Annuler</button>}
+      </div>
+
+      <h2>À venir</h2>
+      {upcoming.length ? (
+        <div className="plan-list">
+          {upcoming.map((p) => (
+            <div key={p.id} className={`plan-it ${p.kind === "tournoi" ? "m" : "s"}`}>
+              <div className="plan-d"><b>{p.date.split("-").reverse().slice(0, 2).join("/")}</b><span>{p.time || "—"}</span></div>
+              <div className="plan-n">
+                <b>{p.opp}</b>
+                <span className="mut">{[p.kind === "tournoi" ? "Match" : "Scrim", "BO" + p.fmt, p.comp, p.phase].filter(Boolean).join(" · ")}{p.notes ? ` · ${p.notes}` : ""}</span>
+              </div>
+              {p.opgg && <a className="plan-og" href={p.opgg} target="_blank" rel="noopener noreferrer">op.gg ↗</a>}
+              <button onClick={() => setF({ ...p })}>Modifier</button>
+              <button className="del" onClick={() => del(p)}>Supprimer</button>
+            </div>
+          ))}
+        </div>
+      ) : <p className="mut">Rien de prévu pour l’instant.</p>}
     </>
   );
 }

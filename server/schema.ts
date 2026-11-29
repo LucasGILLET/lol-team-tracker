@@ -66,6 +66,20 @@ create table if not exists games (
   epicks      jsonb not null default '[]'
 );
 create index if not exists games_series_idx on games (series_id, idx);
+-- Scrims et matchs planifiés (avant de les jouer) : date, heure, adversaire, lien op.gg, format.
+create table if not exists planned (
+  id         text primary key,
+  kind       text not null check (kind in ('scrim', 'tournoi')),
+  date       text not null,
+  time       text not null default '',
+  opp        text not null,
+  opgg       text not null default '',
+  fmt        int  not null default 3,
+  comp       text not null default '',
+  phase      text not null default '',
+  notes      text not null default '',
+  updated_at timestamptz not null default now()
+);
 -- Déroulé de la partie (kills et objectifs horodatés), ajouté après la première version.
 alter table games add column if not exists events jsonb not null default '[]';
 

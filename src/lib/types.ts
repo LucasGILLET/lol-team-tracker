@@ -66,12 +66,27 @@ export interface Series {
   games: Game[];
 }
 
+/** Scrim ou match planifié (avant d'être joué). */
+export interface Planned {
+  id: string;
+  kind: "scrim" | "tournoi";
+  date: string;
+  time: string;
+  opp: string;
+  opgg: string;
+  fmt: number;
+  comp: string;
+  phase: string;
+  notes: string;
+}
+
 export interface TeamState {
   team: string;
   players: Player[];
   avail: Record<string, Record<string, number>>;
   scrims: Series[];
   tournois: Series[];
+  planned: Planned[];
 }
 
 export type MemberRole = "player" | "coach" | "admin";

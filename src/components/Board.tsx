@@ -42,7 +42,7 @@ export function Build({ items }: { items?: number[] }) {
 
 function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p: Pick; t: number; rev?: boolean; sd: Side; dur: number }) {
   const kp = t ? Math.round((100 * (p.k + p.a)) / t) + "%" : "—";
-  const sub = [kp + " KP", p.cs ? `${p.cs} CS${dur ? ` (${(p.cs / (dur / 60)).toFixed(1)}/min)` : ""}` : "", p.vs != null ? `${p.vs} vision` : ""].filter(Boolean).join(" · ");
+  const sub = [kp + " KP", p.cs ? `${p.cs} CS${dur ? ` (${(p.cs / (dur / 60)).toFixed(1)}/min)` : ""}` : ""].filter(Boolean).join(" · ");
   const parts = [
     <Portrait key="pt" c={p.champ} />,
     <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{p.champ || "—"}</span></div>,
@@ -60,7 +60,7 @@ function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p
 const Bans = ({ list }: { list: string[] }) => <>{list.map((x, i) => <span key={i} className="ban" title={x}><Badge c={x} /></span>)}</>;
 
 export function GameBoard({ s, i }: { s: Series; i: number }) {
-  const { S, can, saveSeries } = useApp();
+  const { S } = useApp();
   const g = s.games[i];
   const side: Side = g.side || s.side || "Blue";
   const os: Side = side === "Blue" ? "Red" : "Blue";
@@ -74,13 +74,6 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
   const pl = (p: Pick) => S.players.find((x) => x.id === p.pid) || { role: "", name: "?", id: "" };
   const ob = spl(g.bo), eb = spl(g.bt);
   const patch = gpch(s, g);
-  const move = (d: number) => {
-    const j = i + d;
-    if (j < 0 || j >= s.games.length) return;
-    const games = [...s.games];
-    [games[i], games[j]] = [games[j], games[i]];
-    void saveSeries({ ...s, games });
-  };
   return (
     <div className="gm">
       <div className="gh">
@@ -88,12 +81,6 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
         <span className={`rs ${g.win ? "fw" : "fl"}`}>{g.win ? "WIN" : "LOSS"}</span>
         {g.dur ? <span className="mut">Durée {fT(g.dur)}</span> : null}
         {patch ? <span className="fmt pch" title="Patch">Patch {patch}</span> : null}
-        {can("coach") && (
-          <span className="gact">
-            <button title="Déplacer avant" disabled={i === 0} onClick={() => move(-1)}>◀</button>
-            <button title="Déplacer après" disabled={i === s.games.length - 1} onClick={() => move(1)}>▶</button>
-          </span>
-        )}
       </div>
       <div className="tm">
         <div className="mu mh">

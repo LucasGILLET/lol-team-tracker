@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Me, MemberRole, Player, Series, Tab, TeamState } from "./types";
 
-export type DrTab = "scrim" | "tournoi" | "dispos" | "equipe" | "compte";
+export type DrTab = "planifier" | "scrim" | "tournoi" | "dispos" | "equipe" | "compte";
 
 export interface AppCtx {
   S: TeamState;

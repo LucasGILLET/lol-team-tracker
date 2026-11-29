@@ -141,12 +141,17 @@ async function loadState() {
     byS.set(g.series_id as string, list);
   });
   const shaped = series.map((s) => ({ ...s, games: byS.get(s.id as string) || [] }));
+  // Planifiés : à venir et des 30 derniers jours (pour relier un résultat à son créneau).
+  const planned = await q<Record<string, string | number>>(
+    `select id, kind, date, time, opp, opgg, fmt, comp, phase, notes from planned
+     where date >= to_char(now() - interval '30 days', 'YYYY-MM-DD') order by date, time`);
   return {
     team: team?.name || "Mon équipe",
     players: players.map((p) => ({ id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active })),
     avail,
     scrims: shaped.filter((s) => s.kind === "scrim"),
     tournois: shaped.filter((s) => s.kind === "tournoi"),
+    planned,
   };
 }
 
@@ -252,6 +257,34 @@ route("POST", "/api/import", "coach", async ({ req, me }) => {
   const ids = series.map(() => crypto.randomUUID());
   await (await db()).tx(series.flatMap((s, i) => seriesStmts(s, ids[i], me.id)));
   return json({ ids });
+});
+
+// --- scrims / matchs planifiés
+route("PUT", "/api/planned", "coach", async ({ req }) => {
+  const c = await body(req, z.object({
+    id: z.string().max(60).optional(),
+    kind: z.enum(["scrim", "tournoi"]),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date AAAA-MM-JJ attendue"),
+    time: z.string().regex(/^(\d{2}:\d{2})?$/, "heure HH:MM attendue").default(""),
+    opp: z.string().trim().min(1, "adversaire requis").max(80),
+    opgg: z.string().trim().max(500).refine((v) => v === "" || /^https:\/\/[^\s]+$/.test(v), "lien https:// attendu").default(""),
+    fmt: z.number().int().refine((v) => [1, 3, 5].includes(v), "format 1, 3 ou 5").default(3),
+    comp: z.string().max(80).default(""),
+    phase: z.string().max(80).default(""),
+    notes: z.string().max(1000).default(""),
+  }));
+  const id = c.id || crypto.randomUUID();
+  await (await db()).query(
+    `insert into planned (id, kind, date, time, opp, opgg, fmt, comp, phase, notes, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
+     on conflict (id) do update set kind=$2, date=$3, time=$4, opp=$5, opgg=$6, fmt=$7, comp=$8, phase=$9, notes=$10, updated_at=now()`,
+    [id, c.kind, c.date, c.time, c.opp, c.opgg, c.fmt, c.kind === "tournoi" ? c.comp : "", c.kind === "tournoi" ? c.phase : "", c.notes]);
+  return json({ id });
+});
+
+route("DELETE", "/api/planned/:id", "coach", async ({ p }) => {
+  await (await db()).query("delete from planned where id = $1", [p.id]);
+  return json({ ok: true });
 });
 
 route("PUT", "/api/avail", "player", async ({ req, me }) => {

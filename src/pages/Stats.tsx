@@ -371,8 +371,7 @@ function PlayerStats({ pid }: { pid: string }) {
         <div className="pp-id">
           <h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
           <div className="pp-sub">
-            {main ? <>Main : <b>{main[0]}</b> · {plural(main[1].n, "game")}</> : "Aucun champion saisi"}
-            {best && main && best !== main[0] ? <> · Meilleur : <b>{best}</b></> : null}
+            {best ? <>Meilleur champion : <b>{best}</b></> : "Aucun champion saisi"}
           </div>
           <div className="pp-form" title="Forme récente (de la plus ancienne à la plus récente)">{form.map((x, i) => <i key={i} className={x.win ? "w" : ""} />)}</div>
         </div>

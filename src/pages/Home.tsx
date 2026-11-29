@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { byDate, DAYS, fd, fmtOf, isoD, pct, plural, res, shD, SLOTS } from "../lib/format";
 import { chId } from "../lib/dd";
-import type { Series } from "../lib/types";
+import type { Planned } from "../lib/types";
 import { Boards } from "../components/Board";
 import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
@@ -115,17 +115,23 @@ function Poster() {
   const tk = isoD(t0);
   const start = new Date(t0); start.setDate(start.getDate() + 7 * wkOff);
   const end = new Date(start); end.setDate(end.getDate() + 6);
-  const mday = new Set(S.tournois.map((x) => x.date));
+  const plan = S.planned || [];
+  const mday = new Set([...S.tournois.map((x) => x.date), ...plan.filter((p) => p.kind === "tournoi").map((p) => p.date)]);
   const days = [...Array(7)].map((_, i) => {
     const d = new Date(start); d.setDate(d.getDate() + i);
     const di = (d.getDay() + 6) % 7, key = isoD(d);
-    return { d, di, key, today: key === tk, matches: S.tournois.filter((x) => x.date === key), scrims: S.scrims.filter((x) => x.date === key), slots: SLOTS.map((_, si) => slot(di, si)) };
+    const planned = plan.filter((p) => p.date === key).sort((a, b) => a.time.localeCompare(b.time));
+    // Résultats du jour qui ne correspondent à aucun créneau planifié.
+    const played = [...S.tournois, ...S.scrims].filter((x) => x.date === key && !planned.some((p) => p.opp.toLowerCase() === x.opp.toLowerCase()));
+    return { d, di, key, today: key === tk, planned, played, matches: planned.filter((p) => p.kind === "tournoi"), slots: SLOTS.map((_, si) => slot(di, si)) };
   });
+  const resultOf = (p: Planned) => [...S.tournois, ...S.scrims].find((x) => x.date === p.date && x.opp.toLowerCase() === p.opp.toLowerCase());
   let bestSc = 0;
   days.forEach((x) => { if (!x.matches.length) x.slots.forEach((c) => { if (c.sc > bestSc) bestSc = c.sc; }); });
   let topDone = false;
-  const up = (a: Series[]) => a.filter((x) => x.date >= tk).sort(byDate);
-  const nm = up(S.tournois)[0], ns = up(S.scrims)[0];
+  const up = (k: Planned["kind"]) => plan.filter((p) => p.kind === k && p.date >= tk && !resultOf(p))
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  const nm = up("tournoi"), ns = up("scrim");
   const rel = (k: string) => {
     const x = Math.round((+new Date(k + "T00:00:00") - +t0) / 864e5);
     return x <= 0 ? "Aujourd’hui" : x === 1 ? "Demain" : `Dans ${x} jours`;
@@ -142,8 +148,12 @@ function Poster() {
   }
   const hasAv = roster.some((p) => Object.values(S.avail[p.id] || {}).some((v) => v));
   const style = (c: string) => ({ "--c": c } as React.CSSProperties);
-  const evC = (lbl: string, col: string, e: Series, sub: string) => (
-    <div className="pz-c" style={style(col)}><span>{lbl}</span><b>vs {e.opp}</b><small>{sub}</small><em>{rel(e.date)} · {fd(e.date)}</em></div>
+  const evC = (lbl: string, col: string, e: Planned, sub: string) => (
+    <div className="pz-c" style={style(col)}>
+      <span>{lbl}</span><b>vs {e.opp}</b><small>{sub}</small>
+      <em>{rel(e.date)} · {fd(e.date)}{e.time ? ` · ${e.time.replace(":", "h")}` : ""}</em>
+      {e.opgg && <a className="pz-og" href={e.opgg} target="_blank" rel="noopener noreferrer">op.gg de l’adversaire ↗</a>}
+    </div>
   );
   const none = (lbl: string, sub: string, btn: JSX.Element | null) => (
     <div className="pz-c" style={style("var(--mut)")}><span>{lbl}</span><b>Aucun planifié</b><small>{sub}</small>{btn}</div>
@@ -165,10 +175,10 @@ function Poster() {
         </div>
       </div>
       <div className="pz-hero">
-        {nm ? evC("Prochain match", "var(--may)", nm, [nm.comp, nm.phase, "BO" + fmtOf(nm)].filter(Boolean).join(" · "))
-          : none("Prochain match", "Tournois et ligue", can("coach") ? <button className="lnk" onClick={() => openDr("tournoi")}>+ Saisir un match</button> : null)}
-        {ns ? evC("Prochain scrim", "var(--ac)", ns, "BO" + fmtOf(ns))
-          : none("Prochain scrim", "Pas de scrim à venir", can("coach") ? <button className="lnk" onClick={() => openDr("scrim")}>+ Saisir un scrim</button> : null)}
+        {nm ? evC("Prochain match", "var(--may)", nm, [nm.comp, nm.phase, "BO" + nm.fmt].filter(Boolean).join(" · "))
+          : none("Prochain match", "Tournois et ligue", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:tournoi")}>+ Planifier un match</button> : null)}
+        {ns ? evC("Prochain scrim", "var(--ac)", ns, "BO" + ns.fmt + (ns.notes ? ` · ${ns.notes}` : ""))
+          : none("Prochain scrim", "Pas de scrim à venir", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:scrim")}>+ Planifier un scrim</button> : null)}
         {sug ? (
           <div className="pz-c" style={style(sug.c.ok === n ? "var(--ok)" : "var(--may)")}>
             <span>Créneau conseillé</span><b>{DAYS[sug.di]} {SLOTS[sug.si]}</b>
@@ -184,7 +194,7 @@ function Poster() {
       </div>
       {!hasAv && <p className="pz-hint">Renseigne les disponibilités de chacun avec « Modifier les dispos » pour voir les créneaux d’entraînement.</p>}
       <div className="pz-g">
-        <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Matchs &amp; scrims</span>{SLOTS.map((l) => <span key={l}>{l}</span>)}</div>
+        <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Programme</span>{SLOTS.map((l) => <span key={l}>{l}</span>)}</div>
         {days.map((x) => (
           <div key={x.key} className={`pz-row${x.today ? " today" : ""}${x.matches.length ? " match" : ""}`}>
             <div className="pz-day">
@@ -192,14 +202,31 @@ function Poster() {
               <span>{x.d.getDate()}/{String(x.d.getMonth() + 1).padStart(2, "0")}{x.today && <i className="pz-live" title="Aujourd’hui" />}</span>
             </div>
             <div className="pz-ev-w">
-              {x.matches.map((m) => (
-                <button key={m.id} className="pz-ev m" title="Voir dans Tournois" onClick={() => go("tournois")}>
-                  <em>MATCH</em><b>{m.opp}</b><span>{[m.comp, m.phase].filter(Boolean).join(" · ") || "Tournoi"}</span>
-                </button>
-              ))}
-              {x.scrims.map((m) => (
-                <button key={m.id} className="pz-ev s" title="Voir dans Scrims" onClick={() => go("scrims")}><em>SCRIM</em><b>{m.opp}</b></button>
-              ))}
+              {x.planned.map((p) => {
+                const r = resultOf(p), rr = r ? res(r) : null;
+                const edit = () => openDr("planifier", p.id);
+                return (
+                  <div key={p.id} className={`pz-ev pz-pl ${p.kind === "tournoi" ? "m" : "s"}`}
+                    title={[p.kind === "tournoi" ? "Match" : "Scrim", "BO" + p.fmt, p.comp, p.phase, p.notes].filter(Boolean).join(" · ")}>
+                    <em>{p.kind === "tournoi" ? "MATCH" : "SCRIM"}</em>
+                    {p.time && <span className="pz-h">{p.time.replace(":", "h")}</span>}
+                    <b>{p.opp}</b>
+                    {rr ? (
+                      <button className={`pz-res ${rr.win ? "w" : rr.draw ? "" : "l"}`} title="Voir le résultat" onClick={() => go(p.kind === "tournoi" ? "tournois" : "scrims")}>{rr.w}–{rr.l}</button>
+                    ) : <span>BO{p.fmt}</span>}
+                    {p.opgg && <a className="pz-og" href={p.opgg} target="_blank" rel="noopener noreferrer" title="op.gg de l’équipe adverse">op.gg ↗</a>}
+                    {can("coach") && <button className="pz-ed" title="Modifier" aria-label={`Modifier ${p.opp}`} onClick={edit}>✎</button>}
+                  </div>
+                );
+              })}
+              {x.played.map((m) => {
+                const rr = res(m);
+                return (
+                  <button key={m.id} className={`pz-ev ${m.kind === "tournoi" ? "m" : "s"}`} title="Voir le résultat" onClick={() => go(m.kind === "tournoi" ? "tournois" : "scrims")}>
+                    <em>{m.kind === "tournoi" ? "MATCH" : "SCRIM"}</em><b>{m.opp}</b><span className={rr.win ? "W" : rr.draw ? "" : "L"}>{rr.w}–{rr.l}</span>
+                  </button>
+                );
+              })}
             </div>
             {x.slots.map((c, si) => {
               const isTop = !topDone && !x.matches.length && bestSc > 0 && c.sc === bestSc;

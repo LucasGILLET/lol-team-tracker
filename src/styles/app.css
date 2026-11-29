@@ -1,5 +1,5 @@
 /* Compléments à la v60 : connexion, import, administration, notifications. */
-#root main { max-width: 1040px; margin: 0 auto; padding: 22px; }
+#root main { max-width: 1240px; margin: 0 auto; padding: 22px; }
 
 .who { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; background: none; border-color: transparent; padding: 4px 8px; }
 .who small { color: var(--mut); font-size: 11.5px; }
@@ -92,18 +92,20 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .pp-list > .pp-row:hover { background: rgba(255,255,255,.025); }
 
 /* Build de fin de game : sa propre ligne sous le nom et le KDA, le portrait couvre les deux lignes */
-.hf.wb { row-gap: 6px; }
-.hf.wb .pt { grid-row: 1 / 3; align-self: center; }
-.hf.wb .its { grid-row: 2; grid-column: 2 / 4; display: flex; gap: 3px; }
+.hf.wb { row-gap: 8px; padding: 10px 14px; column-gap: 16px; }
+.hf.wb .pt { grid-row: 1 / 3; align-self: center; width: 84px; height: 62px; }
+.hf.wb .its { grid-row: 2; grid-column: 2 / 4; display: flex; gap: 5px; }
+@media (min-width: 761px) { .mu { gap: 12px; } .hf .kd { min-width: 120px; } }
 .hf.wb.r .its { grid-column: 1 / 3; justify-content: flex-end; }
-.itm { width: 22px; height: 22px; border-radius: 5px; background: var(--bg); box-shadow: 0 0 0 1px rgba(255,255,255,.08); flex: none; }
+.itm { width: 26px; height: 26px; border-radius: 6px; background: var(--bg); box-shadow: 0 0 0 1px rgba(255,255,255,.08); flex: none; }
 .itm.tk { border-radius: 50%; margin-left: 4px; }
 .hf.r .itm.tk { margin-left: 0; margin-right: 4px; order: -1; }
 @media (max-width: 760px) {
   .itm { width: 17px; height: 17px; }
   .hf.wb .its { grid-column: 1 / -1; gap: 2px; flex-wrap: wrap; }
   .hf.wb.r .its { grid-column: 1 / -1; }
-  .hf.wb .pt { grid-row: auto; }
+  .hf.wb .pt { grid-row: auto; width: 48px; height: 38px; }
+  .hf.wb { padding: 6px; column-gap: 8px; }
 }
 
 /* Déroulé de la partie (kills par minute + objectifs) */
@@ -128,6 +130,30 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .flow-lg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 6px; font-size: 12.5px; color: var(--mut); }
 .flow-lg span { display: inline-flex; align-items: center; gap: 6px; }
 .flow-lg .sep { flex: 1; }
+
+/* Planning : créneaux planifiés */
+.pz-ev.pz-pl { border: 1px solid var(--bd); gap: 7px; padding: 4px 6px 4px 11px; }
+.pz-ev .pz-h { color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pz-ev .pz-res { padding: 1px 8px; font-size: 12px; font-weight: 800; border-radius: 6px; background: var(--pn2); }
+.pz-ev .pz-res.w { color: var(--ok); border-color: rgba(47,191,138,.5); }
+.pz-ev .pz-res.l { color: var(--ko); border-color: rgba(238,90,104,.5); }
+.pz-og { font-size: 12px; font-weight: 700; color: var(--ac); text-decoration: none; white-space: nowrap; }
+.pz-og:hover { text-decoration: underline; }
+.pz-c .pz-og { display: block; width: fit-content; margin-top: 6px; }
+.pz-ev .pz-ed { padding: 1px 7px; font-size: 12px; line-height: 1.4; background: transparent; border-color: transparent; color: var(--mut); }
+.pz-ev .pz-ed:hover { color: var(--fg); border-color: var(--bd); }
+.pz-ev .W { color: var(--ok); font-weight: 700; } .pz-ev .L { color: var(--ko); font-weight: 700; }
+
+/* Liste « À venir » (panneau Planifier) */
+.plan-list { display: grid; gap: 8px; }
+.plan-it { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; border-radius: 12px; background: var(--pn); border: 1px solid var(--bd); border-left: 3px solid var(--ac); }
+.plan-it.m { border-left-color: var(--may); }
+.plan-d { display: flex; flex-direction: column; min-width: 54px; line-height: 1.15; }
+.plan-d b { font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 18px; }
+.plan-d span { color: var(--mut); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.plan-n { flex: 1; min-width: 180px; display: flex; flex-direction: column; }
+.plan-og { font-weight: 700; color: var(--ac); text-decoration: none; }
+.plan-og:hover { text-decoration: underline; }
 
 /* Vision */
 .pp-card > h2 .uic { color: #2dd4bf; }
