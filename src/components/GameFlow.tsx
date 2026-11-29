@@ -71,10 +71,16 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
       ? `M${x0},${AX} V${AX - h + r} Q${x0},${AX - h} ${x0 + r},${AX - h} H${x0 + w - r} Q${x0 + w},${AX - h} ${x0 + w},${AX - h + r} V${AX} Z`
       : `M${x0},${AX} V${AX + h - r} Q${x0},${AX + h} ${x0 + r},${AX + h} H${x0 + w - r} Q${x0 + w},${AX + h} ${x0 + w},${AX + h - r} V${AX} Z`;
   };
-  // Marqueurs d'objectifs : on décale ceux qui se chevauchent.
+  // Marqueurs d'objectifs : placés à leur minute exacte ; ceux qui tombent au même moment
+  // se superposent (léger décalage pour voir la pile) au lieu de s'étaler.
   const place = (list: GameEvent[]) => {
     let last = -99;
-    return list.map((e) => { const cx = Math.max(x(e.t), last + 19); last = cx; return { e, cx: Math.min(cx, W - R - 9) }; });
+    return list.map((e) => {
+      const at = x(e.t);
+      const cx = at - last < 12 ? last + 5 : at;
+      last = cx;
+      return { e, cx: Math.min(cx, W - R - 9) };
+    });
   };
   const usO = place(objs.filter((e) => e.us)), themO = place(objs.filter((e) => !e.us));
   const ticks = []; for (let m = 5; m < N; m += 5) ticks.push(m);

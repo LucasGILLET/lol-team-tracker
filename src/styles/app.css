@@ -172,6 +172,10 @@ button.plb:hover { background: rgba(79,131,255,.22); }
 .pz-lgp:hover { color: var(--fg); border-color: var(--bd); }
 .pz-lgp .rico { width: 14px; height: 14px; color: currentColor; }
 
+/* Barres de winrate : victoires en vert, le reste (défaites) en rouge au lieu de vide */
+.pp-bar.wrb { background: var(--ko); }
+.pp-bar.wrb i { background: var(--ok) !important; border-radius: 3px 0 0 3px; }
+
 /* Admin : actions sur un membre */
 td.mact { display: flex; gap: 6px; flex-wrap: wrap; }
 

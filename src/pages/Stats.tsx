@@ -32,7 +32,7 @@ function Kp({ c, l, v, sm, bar }: { c: string; l: string; v: string | number; sm
   return (
     <div className="pp-k" style={css({ "--c": c })}>
       <span>{l}</span><b>{v}</b>{sm ? <small>{sm}</small> : null}
-      {bar == null ? null : <div className="pp-bar"><i style={{ width: bar + "%" }} /></div>}
+      {bar == null ? null : <div className="pp-bar wrb"><i style={{ width: bar + "%" }} /></div>}
     </div>
   );
 }
@@ -42,7 +42,7 @@ function WrBar({ w, n }: { w: number; n: number }) {
   return (
     <div className="pp-wr">
       <b className={v >= 50 ? "g" : "r"}>{v}%</b>
-      <div className="pp-bar" style={css({ "--c": rc(v) })}><i style={{ width: v + "%" }} /></div>
+      <div className="pp-bar wrb" style={css({ "--c": rc(v) })}><i style={{ width: v + "%" }} /></div>
     </div>
   );
 }
@@ -89,7 +89,7 @@ function TeamStats() {
                   <b title={`Voir les stats de ${p.name}`} onClick={() => nav("stats", p.id)}>{p.name}</b></div>
                 <div className="tk-kda"><UiIcon name="kill" />{q.n ? (q.kr / q.n).toFixed(2) : "—"}<small>KDA moy.</small></div>
                 <div className="tk-sub">{avg(q)} · {plural(q.n, "game")}</div>
-                <div className="tk-wr"><div className="pp-bar" style={css({ "--c": c })}><i style={{ width: v + "%" }} /></div><b style={{ color: c }}>{q.n ? v + "%" : "—"}</b></div>
+                <div className="tk-wr"><div className={`pp-bar${q.n ? " wrb" : ""}`} style={css({ "--c": c })}><i style={{ width: v + "%" }} /></div><b style={{ color: c }}>{q.n ? v + "%" : "—"}</b></div>
               </div>
             );
           })}
@@ -105,7 +105,7 @@ function TeamStats() {
               <div className="pp-row" key={k}>
                 <OppAvatar n={k} />
                 <div className="pp-name"><b>{k}</b><span>{plural(o.s, "scrim")} · {o.sw}V–{o.s - o.sw}D · games {o.gw}V–{o.g - o.gw}D</span></div>
-                <div className="pp-wr"><b className={v >= 50 ? "g" : "r"}>{v}%</b><div className="pp-bar" style={css({ "--c": rc(v) })}><i style={{ width: v + "%" }} /></div></div>
+                <div className="pp-wr"><b className={v >= 50 ? "g" : "r"}>{v}%</b><div className="pp-bar wrb" style={css({ "--c": rc(v) })}><i style={{ width: v + "%" }} /></div></div>
               </div>
             );
           })}
@@ -192,7 +192,7 @@ function ChampByRole({ S }: { S: TeamState }) {
                     <PpImg c={c} w={44} h={44} />
                     <div className="pp-name">
                       <b>{c}</b><span>{plural(o.n, "game")} · {o.w}V–{o.n - o.w}D</span><span>KDA {(o.kr / o.n).toFixed(2)}</span>
-                      <div className="pp-cwr"><div className="pp-bar" style={css({ "--c": cl })}><i style={{ width: v + "%" }} /></div><b style={{ color: cl }}>{v}%</b></div>
+                      <div className="pp-cwr"><div className="pp-bar wrb" style={css({ "--c": cl })}><i style={{ width: v + "%" }} /></div><b style={{ color: cl }}>{v}%</b></div>
                     </div>
                   </div>
                 );
@@ -338,6 +338,18 @@ function PlayerStats({ pid }: { pid: string }) {
   const vsA = avgBy((x) => x.p.vs), vpm = avgBy((x) => (x.p.vs != null && x.min > 0 ? x.p.vs / x.min : null));
   const wpA = avgBy((x) => x.p.wp), wkA = avgBy((x) => x.p.wk), cwA = avgBy((x) => x.p.cw);
   const vdA = avgBy((x) => (x.p.vs != null && x.e && x.e.vs != null ? x.p.vs - x.e.vs : null));
+  const cdA = avgBy((x) => (x.p.cw != null && x.e && x.e.cw != null ? x.p.cw - x.e.cw : null));
+  /** Encadré d'écart moyen face au vis-à-vis (vert si en avance, rouge sinon). */
+  const gapBox = (l: string, o: Avg, dec: number) => {
+    const v = o ? Number(o.v.toFixed(dec)) : 0;
+    const txt = !o ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(dec).replace(".", ",");
+    return (
+      <div className="pp-k" style={css({ "--c": !o ? "var(--mut)" : v >= 0 ? "var(--ok)" : "var(--ko)" })}>
+        <span>{l}</span><b>{o ? <span className={`pp-gd ${gdc(v)}`} style={{ fontSize: 40 }}>{txt}</span> : "—"}</b>
+        <small>{o ? `par game · ${onG(o)}` : "Non saisi"}</small>
+      </div>
+    );
+  };
   const onG = (o: NonNullable<Avg>) => `sur ${plural(o.n, "game")}`;
   const GdTag = ({ v, size }: { v: number | null; size?: number }) => v == null ? <span className="mut">—</span> : (
     <span className={`pp-gd ${gdc(v)}`} style={size ? { fontSize: size } : undefined}>{fD(v)}<UiIcon name="gold" cls="g" /></span>
@@ -420,14 +432,11 @@ function PlayerStats({ pid }: { pid: string }) {
         {big("Solo deaths", "var(--ko)", "death", sdv, (o) => f1(o.v), (o) => `moy. par game · ${o.t} au total`)}
       </Modal>
       <Modal open={modal === "vsm"} onClose={close} title="Vision" sub={`${pl.name} · moyenne par game`}>
-        {big("Score de vision", "#2dd4bf", "eye", vsA, (o) => String(Math.round(o.v)), (o) => `${vpm ? vpm.v.toFixed(2) + " par minute · " : ""}${onG(o)}`)}
-        <div className="pp-k" style={css({ "--c": !vdA ? "var(--mut)" : vdA.v >= 0 ? "var(--ok)" : "var(--ko)" })}>
-          <span>Écart vs vis-à-vis</span><b>{vdA ? <span className={`pp-gd ${gdc(Math.round(vdA.v))}`} style={{ fontSize: 40 }}>{fD(Math.round(vdA.v))}</span> : "—"}</b>
-          <small>{vdA ? onG(vdA) : "Non saisi"}</small>
-        </div>
+        {big("Pinks achetées", "#e879f9", "eye", cwA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
+        {gapBox("Écart de pinks vs vis-à-vis", cdA, 1)}
         {big("Wards posées", "#2dd4bf", "eye", wpA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
-        {big("Pinks achetées", "#e879f9", "eye", cwA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
+        {gapBox("Écart de score de vision vs vis-à-vis", vdA, 0)}
       </Modal>
       <div className="pp-two">
         <div className="pp-card">

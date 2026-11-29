@@ -145,7 +145,7 @@ export function ImportPage() {
         items: (p.finalItems || []).map((i) => i.itemId).slice(0, 8), ...(build ? { build } : {}),
       });
       epicks.push(e ? {
-        pid, champ: champ(e), k: e.kills, d: e.deaths, a: e.assists, cs: e.cs || 0, g: e.goldEarned || 0, vs: e.visionScore ?? null,
+        pid, champ: champ(e), k: e.kills, d: e.deaths, a: e.assists, cs: e.cs || 0, g: e.goldEarned || 0, vs: e.visionScore ?? null, cw: e.controlWards ?? null,
         items: (e.finalItems || []).map((i) => i.itemId).slice(0, 8), ...spellsQuest(e),
       }
         : { pid, champ: "", k: 0, d: 0, a: 0, cs: 0, g: 0 });
@@ -231,7 +231,7 @@ export function ImportPage() {
         const epicks = (g.epicks || []).map((pk) => {
           const sp = find(pk.champ, us === 100 ? 200 : 100);
           if (!sp) return pk;
-          const r = fill(pk, { vs: sp.visionScore }, ["vs"]);
+          const r = fill(pk, { vs: sp.visionScore, cw: sp.controlWards }, ["vs", "cw"]);
           filled += r.n; if (r.n) changed = true;
           return withItems(r.out, sp);
         });
