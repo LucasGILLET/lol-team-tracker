@@ -1,0 +1,15 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  # PGlite ne sert qu'en local : on ne l'embarque pas dans la fonction déployée.
+  external_node_modules = ["@electric-sql/pglite"]
+
+# Application monopage : toutes les routes non-API renvoient index.html
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

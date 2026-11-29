@@ -1,0 +1,144 @@
+/**
+ * Déroulé d'une game : kills par minute (nous au-dessus de l'axe, adversaire en dessous)
+ * et objectifs pris par chaque équipe (dragons, larves, Héraut, Baron, tourelles, inhibiteurs).
+ */
+import { useState } from "react";
+import type { Game, GameEvent } from "../lib/types";
+
+const BLUE = "#3d6df2", RED = "#e5484d";
+const DRAKE: Record<string, [string, string]> = {
+  FIRE: ["Infernal", "#f97316"], WATER: ["Océan", "#3b82f6"], AIR: ["Nuages", "#cbd5e1"], EARTH: ["Montagne", "#b45309"],
+  HEXTECH: ["Hextech", "#22d3ee"], CHEMTECH: ["Chimtech", "#84cc16"], ELDER: ["Ancestral", "#f5c542"],
+};
+const LANE: Record<string, string> = { TOP: "Top", MID: "Mid", BOT: "Bot" };
+const TIER: Record<string, string> = { OUTER: "T1", INNER: "T2", BASE: "T3", NEXUS: "Nexus" };
+const OBJ_LABEL: Record<string, string> = { dragon: "Dragon", grubs: "Larves du Néant", herald: "Héraut", baron: "Baron Nashor", atakhan: "Atakhan", tower: "Tourelle", inhib: "Inhibiteur" };
+const OBJ_ORDER = ["dragon", "grubs", "herald", "baron", "atakhan", "tower", "inhib"];
+
+const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}`;
+
+function objName(e: GameEvent) {
+  if (e.k === "dragon") return `Dragon ${DRAKE[e.sub || ""]?.[0] || ""}`.trim();
+  if (e.k === "tower") { const [l, t] = (e.sub || "").split("|"); return `Tourelle ${LANE[l] || l || ""} ${TIER[t] || ""}`.trim(); }
+  if (e.k === "inhib") return `Inhibiteur ${LANE[e.sub || ""] || ""}`.trim();
+  return OBJ_LABEL[e.k] || e.k;
+}
+
+/** Glyphe d'objectif dans une boîte 24×24. */
+function Glyph({ k, sub }: { k: string; sub?: string }) {
+  const fill = k === "dragon" ? DRAKE[sub || ""]?.[1] || "#e8ebf5" : "#e8ebf5";
+  switch (k) {
+    case "dragon": return <path fill={fill} d="M12 2c1 3.5 5 5.5 5 10.5A5 5 0 0 1 7 12.5c0-2.4 1.4-4 2.6-5.3.3 1.8 1.2 2.8 2.4 3.3C11.4 8 11.5 5 12 2z" />;
+    case "baron": case "atakhan": return <path fill={k === "baron" ? "#c084fc" : "#f87171"} fillRule="evenodd" d="M12 3C7 3 4 7.5 4 12c0 3 1.2 5.5 3 7l1.5-3 2 2.5L12 16l1.5 2.5 2-2.5L17 19c1.8-1.5 3-4 3-7 0-4.5-3-9-8-9zm-3 8.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm6 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" />;
+    case "herald": return <path fill="#a78bfa" fillRule="evenodd" d="M12 5C6.5 5 3 12 3 12s3.5 7 9 7 9-7 9-7-3.5-7-9-7zm0 10.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />;
+    case "grubs": return <g fill="#a78bfa"><circle cx="7" cy="9" r="3.4" /><circle cx="17" cy="9" r="3.4" /><circle cx="12" cy="17" r="3.4" /></g>;
+    case "tower": return <path fill={fill} d="M7 3h2.5v2H11V3h2v2h1.5V3H17v5l-1.6 1.6L16 21H8l.6-11.4L7 8z" />;
+    case "inhib": return <path fill="#f0b44c" d="M12 2l6 4.5v11L12 22l-6-4.5v-11z" />;
+    default: return <circle cx="12" cy="12" r="5" fill={fill} />;
+  }
+}
+
+interface Tip { x: number; y: number; lines: { c?: string; t: string }[] }
+
+export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string }) {
+  const [tip, setTip] = useState<Tip | null>(null);
+  const evs = g.events || [];
+  if (!evs.length) return null;
+  const ours = g.side === "Red" ? RED : BLUE, theirs = g.side === "Red" ? BLUE : RED;
+  const dur = Math.max(g.dur || 0, ...evs.map((e) => e.t + 20));
+  const N = Math.max(1, Math.ceil(dur / 60));
+  const kills = evs.filter((e) => e.k === "kill");
+  const usK = Array(N).fill(0), themK = Array(N).fill(0);
+  kills.forEach((e) => { const m = Math.min(N - 1, Math.floor(e.t / 60)); (e.us ? usK : themK)[m]++; });
+  const maxK = Math.max(1, ...usK, ...themK);
+  // Pic d'action : fenêtre de 3 minutes avec le plus de kills (les deux équipes).
+  let peak = { m: 0, n: 0 };
+  for (let m = 0; m < N; m++) {
+    const n = [0, 1, 2].reduce((t, d) => t + (usK[m + d] || 0) + (themK[m + d] || 0), 0);
+    if (n > peak.n) peak = { m, n };
+  }
+  const objs = evs.filter((e) => e.k !== "kill").sort((a, b) => a.t - b.t);
+
+  // Géométrie (viewBox)
+  const W = 720, L = 30, R = 10, PW = W - L - R, bw = PW / N;
+  const OBJ_US = 15, TOP = 36, AX = 104, BOT = 172, OBJ_THEM = 193, H = 226;
+  const hy = (AX - TOP) / maxK;
+  const x = (t: number) => L + (t / 60) * bw;
+  const bar = (m: number, n: number, up: boolean) => {
+    if (!n) return "";
+    const w = Math.max(2, bw - 3), x0 = L + m * bw + (bw - w) / 2, h = n * hy, r = Math.min(3, w / 2, h);
+    return up
+      ? `M${x0},${AX} V${AX - h + r} Q${x0},${AX - h} ${x0 + r},${AX - h} H${x0 + w - r} Q${x0 + w},${AX - h} ${x0 + w},${AX - h + r} V${AX} Z`
+      : `M${x0},${AX} V${AX + h - r} Q${x0},${AX + h} ${x0 + r},${AX + h} H${x0 + w - r} Q${x0 + w},${AX + h} ${x0 + w},${AX + h - r} V${AX} Z`;
+  };
+  // Marqueurs d'objectifs : on décale ceux qui se chevauchent.
+  const place = (list: GameEvent[]) => {
+    let last = -99;
+    return list.map((e) => { const cx = Math.max(x(e.t), last + 19); last = cx; return { e, cx: Math.min(cx, W - R - 9) }; });
+  };
+  const usO = place(objs.filter((e) => e.us)), themO = place(objs.filter((e) => !e.us));
+  const ticks = []; for (let m = 5; m < N; m += 5) ticks.push(m);
+  const tot = (us: boolean) => kills.filter((e) => e.us === us).length;
+  const show = (cx: number, cy: number, lines: Tip["lines"]) => setTip({ x: (cx / W) * 100, y: cy, lines });
+  const present = OBJ_ORDER.filter((k) => objs.some((e) => e.k === k));
+
+  return (
+    <div className="flow">
+      <div className="flow-h">
+        <b>Déroulé de la partie</b>
+        <span className="flow-k"><i style={{ background: ours }} />{tot(true)}<span className="mut">–</span>{tot(false)}<i style={{ background: theirs }} /> kills</span>
+        {peak.n > 0 && <span className="flow-p">Pic d’action : {peak.m}–{Math.min(N, peak.m + 3)} min · {peak.n} kills</span>}
+      </div>
+      <div className="flow-c" onMouseLeave={() => setTip(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Kills par minute : ${team} ${tot(true)}, ${opp} ${tot(false)}`}>
+          {peak.n > 1 && <rect x={L + peak.m * bw} y={TOP - 6} width={Math.min(3, N - peak.m) * bw} height={BOT - TOP + 12} rx="6" className="flow-peak" />}
+          {ticks.map((m) => (
+            <g key={m}>
+              <line x1={L + m * bw} x2={L + m * bw} y1={TOP} y2={BOT} className="flow-grid" />
+              <text x={L + m * bw} y={H - 6} textAnchor="middle" className="flow-t">{m}</text>
+            </g>
+          ))}
+          <text x={L} y={H - 6} textAnchor="middle" className="flow-t">0</text>
+          <text x={L - 8} y={TOP + 4} textAnchor="end" className="flow-t">{maxK}</text>
+          <text x={L - 8} y={BOT + 4} textAnchor="end" className="flow-t">{maxK}</text>
+          {usK.map((n, m) => <path key={"u" + m} d={bar(m, n, true)} fill={ours} />)}
+          {themK.map((n, m) => <path key={"t" + m} d={bar(m, n, false)} fill={theirs} />)}
+          <line x1={L} x2={W - R} y1={AX} y2={AX} className="flow-axis" />
+          {/* zones de survol par minute (plus larges que les barres) */}
+          {usK.map((_, m) => {
+            const list = kills.filter((e) => Math.min(N - 1, Math.floor(e.t / 60)) === m);
+            return (
+              <rect key={"h" + m} x={L + m * bw} y={TOP - 6} width={bw} height={BOT - TOP + 12} fill="transparent"
+                onMouseEnter={() => show(L + (m + 0.5) * bw, AX, [
+                  { t: `Minute ${m}–${m + 1} · ${usK[m]} / ${themK[m]} kills` },
+                  ...list.map((e) => ({ c: e.us ? ours : theirs, t: `${mmss(e.t)} · ${e.a || "Exécution"} → ${e.b || "?"}` })),
+                ])} />
+            );
+          })}
+          {[...usO.map((o) => ({ ...o, cy: OBJ_US })), ...themO.map((o) => ({ ...o, cy: OBJ_THEM }))].map(({ e, cx, cy }, i) => (
+            <g key={i} className="flow-o" onMouseEnter={() => show(cx, cy, [{ c: e.us ? ours : theirs, t: `${mmss(e.t)} · ${objName(e)}` }, { t: e.us ? team : opp }])}>
+              <line x1={x(e.t)} x2={x(e.t)} y1={e.us ? cy + 9 : cy - 9} y2={e.us ? TOP - 4 : BOT + 4} stroke={e.us ? ours : theirs} strokeOpacity=".35" />
+              <circle cx={cx} cy={cy} r="9.5" fill="var(--pn)" stroke={e.us ? ours : theirs} strokeWidth="1.6" />
+              <g transform={`translate(${cx - 6.5} ${cy - 6.5}) scale(.54)`}><Glyph k={e.k} sub={e.sub} /></g>
+            </g>
+          ))}
+        </svg>
+        {tip && (
+          <div className="flow-tip" style={{ left: `${tip.x}%`, top: tip.y > 120 ? undefined : `${(tip.y / H) * 100}%`, bottom: tip.y > 120 ? `${100 - (tip.y / H) * 100}%` : undefined }}>
+            {tip.lines.map((l, i) => <div key={i} className={i ? "" : "flow-tip-h"}>{l.c && <i style={{ background: l.c }} />}{l.t}</div>)}
+          </div>
+        )}
+      </div>
+      <div className="flow-lg">
+        <span><i style={{ background: ours }} />{team} (en haut)</span>
+        <span><i style={{ background: theirs }} />{opp} (en bas)</span>
+        <span className="sep" />
+        {present.map((k) => (
+          <span key={k} className="flow-lgo">
+            <svg viewBox="0 0 24 24" width="14" height="14"><Glyph k={k} sub={k === "dragon" ? objs.find((e) => e.k === "dragon")?.sub : undefined} /></svg>{OBJ_LABEL[k]}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

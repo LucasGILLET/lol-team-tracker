@@ -1,0 +1,409 @@
+/**
+ * API de l'application (une seule Netlify Function, routée ici).
+ * Rôles : player < coach < admin. Chaque route déclare le rôle minimum requis.
+ */
+import { z } from "zod";
+import { db, type Stmt } from "./db";
+import {
+  atLeast, checkPassword, clearCookie, currentMember, hashPassword, sessionCookie,
+  type Member, type Role,
+} from "./auth";
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+  });
+
+async function body<T>(req: Request, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<T> {
+  // Exiger du JSON bloque les envois de formulaires inter-sites (protection CSRF avec SameSite=Lax).
+  if (!(req.headers.get("content-type") || "").includes("application/json")) throw new HttpError(415, "JSON attendu");
+  let raw: unknown;
+  try { raw = await req.json(); } catch { throw new HttpError(400, "JSON invalide"); }
+  const r = schema.safeParse(raw);
+  if (!r.success) {
+    const msg = r.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "corps"} : ${i.message}`).join(" ; ");
+    throw new HttpError(400, "Données invalides — " + msg);
+  }
+  return r.data;
+}
+
+const randomToken = () => {
+  const b = new Uint8Array(24);
+  crypto.getRandomValues(b);
+  return Buffer.from(b).toString("base64url");
+};
+
+// ------------------------------------------------------------------ schémas
+const RoleZ = z.enum(["player", "coach", "admin"]);
+const num = z.number().finite();
+const opt = num.nullable().optional();
+const PickZ = z.object({
+  pid: z.string().max(40),
+  champ: z.string().max(40).default(""),
+  k: num.default(0), d: num.default(0), a: num.default(0),
+  cs: num.default(0), g: num.default(0),
+  gd15: opt, gd25: opt, sk: opt, sd: opt, dmg: opt,
+  vs: opt, wp: opt, wk: opt, cw: opt,
+  items: z.array(z.number().int()).max(8).optional(),
+  build: z.array(z.object({ t: num, id: z.number().int() })).max(80).optional(),
+});
+const GameZ = z.object({
+  win: z.boolean(),
+  side: z.enum(["Blue", "Red"]).default("Blue"),
+  dur: z.number().int().min(0).max(4 * 3600).default(0),
+  patch: z.string().max(12).default(""),
+  bo: z.string().max(400).default(""),
+  bt: z.string().max(400).default(""),
+  picks: z.array(PickZ).max(10),
+  epicks: z.array(PickZ).max(10).default([]),
+  lcuGameId: z.number().int().positive().nullable().optional(),
+  events: z.array(z.object({
+    t: z.number().int().min(0).max(4 * 3600),
+    k: z.string().max(12),
+    us: z.boolean(),
+    a: z.string().max(40).optional(),
+    b: z.string().max(40).optional(),
+    sub: z.string().max(40).optional(),
+  })).max(500).default([]),
+});
+const SeriesZ = z.object({
+  id: z.string().max(60).optional(),
+  kind: z.enum(["scrim", "tournoi"]),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date AAAA-MM-JJ attendue"),
+  opp: z.string().trim().min(1, "adversaire requis").max(80),
+  fmt: z.number().int().refine((v) => [1, 3, 5].includes(v), "format 1, 3 ou 5").default(3),
+  patch: z.string().max(12).default(""),
+  side: z.enum(["Blue", "Red"]).default("Blue"),
+  notes: z.string().max(2000).default(""),
+  comp: z.string().max(80).default(""),
+  phase: z.string().max(80).default(""),
+  games: z.array(GameZ).min(1).max(7),
+});
+type SeriesIn = z.infer<typeof SeriesZ>;
+const Creds = z.object({
+  name: z.string().trim().min(1).max(40),
+  email: z.string().trim().toLowerCase().email().max(120),
+  password: z.string().min(8, "8 caractères minimum").max(200),
+});
+
+// ------------------------------------------------------------------ helpers métier
+function seriesStmts(s: SeriesIn, id: string, by: string): Stmt[] {
+  const st: Stmt[] = [[
+    `insert into series (id, kind, date, opp, fmt, patch, side, notes, comp, phase, updated_at, updated_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now(), $11)
+     on conflict (id) do update set kind=$2, date=$3, opp=$4, fmt=$5, patch=$6, side=$7, notes=$8, comp=$9, phase=$10,
+       updated_at=now(), updated_by=$11`,
+    [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by],
+  ], ["delete from games where series_id = $1", [id]]];
+  s.games.forEach((g, i) => st.push([
+    `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb)`,
+    [id, i, g.lcuGameId ?? null, g.win, g.side, g.dur, g.patch, g.bo, g.bt, JSON.stringify(g.picks), JSON.stringify(g.epicks), JSON.stringify(g.events)],
+  ]));
+  return st;
+}
+
+async function lcuConflicts(series: SeriesIn[], ownIds: (string | undefined)[]): Promise<string[]> {
+  const ids = series.flatMap((s) => s.games.map((g) => g.lcuGameId).filter((x): x is number => !!x));
+  if (new Set(ids).size !== ids.length) throw new HttpError(409, "La même partie apparaît deux fois dans l'import.");
+  if (!ids.length) return [];
+  const rows = await (await db()).query<{ lcu_game_id: string; series_id: string; opp: string; date: string }>(
+    `select g.lcu_game_id::text, g.series_id, s.opp, s.date from games g join series s on s.id = g.series_id
+     where g.lcu_game_id = any($1::bigint[])`, [ids]);
+  const own = new Set(ownIds.filter(Boolean));
+  return rows.filter((r) => !own.has(r.series_id)).map((r) => `${r.lcu_game_id} (déjà dans la série contre ${r.opp} du ${r.date})`);
+}
+
+async function loadState() {
+  const q = (await db()).query;
+  const [team] = await q<{ name: string }>("select name from team where id = 1");
+  const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean }>(
+    "select id, name, role, riot_id, active from players order by sort, id");
+  const av = await q<{ player_id: string; slot: string; status: number }>("select player_id, slot, status from availability");
+  const series = await q<{ id: string; kind: string } & Record<string, string | number>>(
+    "select id, kind, date, opp, fmt, patch, side, notes, comp, phase from series order by date, updated_at");
+  const games = await q<Record<string, unknown>>(
+    `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events
+     from games order by series_id, idx`);
+  const avail: Record<string, Record<string, number>> = {};
+  av.forEach((r) => { (avail[r.player_id] ||= {})[r.slot] = r.status; });
+  const byS = new Map<string, unknown[]>();
+  games.forEach((g) => {
+    const ep = ((g.epicks as { champ?: string }[]) || []).map((e) => e.champ).filter(Boolean).join(", ");
+    const list = byS.get(g.series_id as string) || [];
+    list.push({ win: g.win, side: g.side, dur: g.dur, patch: g.patch, bo: g.bo, bt: g.bt, ep,
+      picks: g.picks, epicks: g.epicks, lcuGameId: g.lcu ? Number(g.lcu) : null, events: g.events || [] });
+    byS.set(g.series_id as string, list);
+  });
+  const shaped = series.map((s) => ({ ...s, games: byS.get(s.id as string) || [] }));
+  return {
+    team: team?.name || "Mon équipe",
+    players: players.map((p) => ({ id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active })),
+    avail,
+    scrims: shaped.filter((s) => s.kind === "scrim"),
+    tournois: shaped.filter((s) => s.kind === "tournoi"),
+  };
+}
+
+const publicMember = (m: Member) => ({ id: m.id, name: m.name, email: m.email, role: m.role, playerId: m.player_id });
+
+// ------------------------------------------------------------------ routes
+type Ctx = { req: Request; p: Record<string, string>; me: Member };
+type PubCtx = { req: Request; p: Record<string, string>; me: Member | null };
+type Route = { method: string; re: RegExp; keys: string[]; role: Role | null; h: (c: Ctx) => Promise<Response> };
+const routes: Route[] = [];
+function route(method: string, path: string, role: Role | null, h: (c: Ctx) => Promise<Response>) {
+  const keys: string[] = [];
+  const re = new RegExp("^" + path.replace(/:(\w+)/g, (_, k) => { keys.push(k); return "([^/]+)"; }) + "$");
+  routes.push({ method, re, keys, role, h });
+}
+const pub = (method: string, path: string, h: (c: PubCtx) => Promise<Response>) =>
+  route(method, path, null, h as (c: Ctx) => Promise<Response>);
+
+// --- session
+pub("GET", "/api/session", async ({ me }) => {
+  const [{ n }] = await (await db()).query<{ n: number }>("select count(*)::int as n from members");
+  return json({ me: me ? publicMember(me) : null, setupNeeded: n === 0 });
+});
+
+pub("POST", "/api/setup", async ({ req }) => {
+  const c = await body(req, Creds);
+  const d = await db();
+  const [{ n }] = await d.query<{ n: number }>("select count(*)::int as n from members");
+  if (n > 0) throw new HttpError(409, "Le compte administrateur existe déjà.");
+  const [m] = await d.query<Member>(
+    "insert into members (email, name, password_hash, role) values ($1,$2,$3,'admin') returning id, email, name, role, player_id",
+    [c.email, c.name, await hashPassword(c.password)]);
+  return json({ me: publicMember(m) }, 201, { "set-cookie": await sessionCookie(m.id, req) });
+});
+
+pub("POST", "/api/login", async ({ req }) => {
+  const c = await body(req, z.object({ email: z.string().trim().toLowerCase(), password: z.string() }));
+  const rows = await (await db()).query<Member & { password_hash: string }>(
+    "select id, email, name, role, player_id, password_hash from members where email = $1", [c.email]);
+  const m = rows[0];
+  if (!m || !(await checkPassword(c.password, m.password_hash))) throw new HttpError(401, "Email ou mot de passe incorrect.");
+  return json({ me: publicMember(m) }, 200, { "set-cookie": await sessionCookie(m.id, req) });
+});
+
+pub("POST", "/api/logout", async () => json({ ok: true }, 200, { "set-cookie": clearCookie() }));
+
+route("PUT", "/api/me/password", "player", async ({ req, me }) => {
+  const c = await body(req, z.object({ current: z.string(), next: z.string().min(8, "8 caractères minimum").max(200) }));
+  const d = await db();
+  const [row] = await d.query<{ password_hash: string }>("select password_hash from members where id = $1", [me.id]);
+  if (!(await checkPassword(c.current, row.password_hash))) throw new HttpError(400, "Mot de passe actuel incorrect.");
+  await d.query("update members set password_hash = $1 where id = $2", [await hashPassword(c.next), me.id]);
+  return json({ ok: true });
+});
+
+// --- invitations
+pub("GET", "/api/invites/:token", async ({ p }) => {
+  const rows = await (await db()).query<{ role: Role; player: string | null }>(
+    `select i.role, pl.name as player from invites i left join players pl on pl.id = i.player_id
+     where i.token = $1 and i.used_at is null and i.expires_at > now()`, [p.token]);
+  if (!rows[0]) throw new HttpError(404, "Invitation invalide ou expirée.");
+  return json(rows[0]);
+});
+
+pub("POST", "/api/invites/:token/accept", async ({ req, p }) => {
+  const c = await body(req, Creds);
+  const d = await db();
+  const [inv] = await d.query<{ role: Role; player_id: string | null }>(
+    "select role, player_id from invites where token = $1 and used_at is null and expires_at > now()", [p.token]);
+  if (!inv) throw new HttpError(404, "Invitation invalide ou expirée.");
+  const exists = await d.query("select 1 from members where email = $1", [c.email]);
+  if (exists.length) throw new HttpError(409, "Un compte existe déjà avec cet email.");
+  const hash = await hashPassword(c.password);
+  await d.tx([
+    ["update invites set used_at = now() where token = $1", [p.token]],
+    ["insert into members (email, name, password_hash, role, player_id) values ($1,$2,$3,$4,$5)", [c.email, c.name, hash, inv.role, inv.player_id]],
+  ]);
+  const [m] = await d.query<Member>("select id, email, name, role, player_id from members where email = $1", [c.email]);
+  return json({ me: publicMember(m) }, 201, { "set-cookie": await sessionCookie(m.id, req) });
+});
+
+// --- données de l'équipe
+route("GET", "/api/state", "player", async () => json(await loadState()));
+
+route("PUT", "/api/series", "coach", async ({ req, me }) => {
+  const s = await body(req, SeriesZ);
+  const id = s.id || crypto.randomUUID();
+  const dup = await lcuConflicts([s], [id]);
+  if (dup.length) throw new HttpError(409, "Parties déjà importées : " + dup.join(", "));
+  await (await db()).tx(seriesStmts(s, id, me.id));
+  return json({ id });
+});
+
+route("DELETE", "/api/series/:id", "coach", async ({ p }) => {
+  await (await db()).query("delete from series where id = $1", [p.id]);
+  return json({ ok: true });
+});
+
+route("POST", "/api/import", "coach", async ({ req, me }) => {
+  const { series } = await body(req, z.object({ series: z.array(SeriesZ).min(1).max(30) }));
+  const dup = await lcuConflicts(series, []);
+  if (dup.length) throw new HttpError(409, "Parties déjà importées : " + dup.join(", "));
+  const ids = series.map(() => crypto.randomUUID());
+  await (await db()).tx(series.flatMap((s, i) => seriesStmts(s, ids[i], me.id)));
+  return json({ ids });
+});
+
+route("PUT", "/api/avail", "player", async ({ req, me }) => {
+  const c = await body(req, z.object({
+    playerId: z.string().max(40),
+    slot: z.string().regex(/^[0-6]-[0-2]$/),
+    status: z.number().int().min(0).max(3),
+  }));
+  if (!atLeast(me, "coach") && me.player_id !== c.playerId) {
+    throw new HttpError(403, "Tu ne peux modifier que tes propres disponibilités.");
+  }
+  const d = await db();
+  if (c.status === 0) await d.query("delete from availability where player_id = $1 and slot = $2", [c.playerId, c.slot]);
+  else await d.query(
+    `insert into availability (player_id, slot, status) values ($1,$2,$3)
+     on conflict (player_id, slot) do update set status = $3`, [c.playerId, c.slot, c.status]);
+  return json({ ok: true });
+});
+
+route("PUT", "/api/team", "coach", async ({ req }) => {
+  const c = await body(req, z.object({
+    name: z.string().trim().min(1).max(60),
+    players: z.array(z.object({
+      id: z.string().max(40).optional(),
+      name: z.string().trim().min(1).max(40),
+      role: z.enum(["Top", "Jungle", "Mid", "ADC", "Support"]),
+      riotId: z.string().trim().max(60).default(""),
+      active: z.boolean().default(true),
+    })).min(1).max(20),
+  }));
+  const st: Stmt[] = [["update team set name = $1 where id = 1", [c.name]]];
+  const kept: string[] = [];
+  c.players.forEach((p, i) => {
+    const id = p.id || "p" + randomToken().slice(0, 8);
+    kept.push(id);
+    st.push([
+      `insert into players (id, name, role, riot_id, sort, active) values ($1,$2,$3,$4,$5,$6)
+       on conflict (id) do update set name=$2, role=$3, riot_id=$4, sort=$5, active=$6`,
+      [id, p.name, p.role, p.riotId || null, i, p.active]]);
+  });
+  // Un joueur retiré de la liste est désactivé (jamais supprimé : son historique reste).
+  st.push(["update players set active = false where not (id = any($1::text[]))", [kept]]);
+  await (await db()).tx(st);
+  return json({ ok: true });
+});
+
+// --- administration des membres
+route("GET", "/api/members", "admin", async () => {
+  const q = (await db()).query;
+  const members = await q<Member & { created_at: string }>(
+    "select id, email, name, role, player_id, created_at from members order by created_at");
+  const invites = await q<{ token: string; role: Role; player_id: string | null; expires_at: string }>(
+    "select token, role, player_id, expires_at from invites where used_at is null and expires_at > now() order by created_at desc");
+  return json({
+    members: members.map((m) => ({ ...publicMember(m), createdAt: m.created_at })),
+    invites: invites.map((i) => ({ token: i.token, role: i.role, playerId: i.player_id, expiresAt: i.expires_at })),
+  });
+});
+
+async function assertNotLastAdmin(targetId: string) {
+  const [{ n }] = await (await db()).query<{ n: number }>(
+    "select count(*)::int as n from members where role = 'admin' and id <> $1", [targetId]);
+  if (n === 0) throw new HttpError(400, "Il doit rester au moins un administrateur.");
+}
+
+route("PATCH", "/api/members/:id", "admin", async ({ req, p }) => {
+  const c = await body(req, z.object({ role: RoleZ.optional(), playerId: z.string().max(40).nullable().optional() }));
+  const d = await db();
+  const [m] = await d.query<Member>("select id, role from members where id = $1", [p.id]);
+  if (!m) throw new HttpError(404, "Membre introuvable.");
+  if (c.role && c.role !== "admin" && m.role === "admin") await assertNotLastAdmin(p.id);
+  if (c.role) await d.query("update members set role = $1 where id = $2", [c.role, p.id]);
+  if (c.playerId !== undefined) await d.query("update members set player_id = $1 where id = $2", [c.playerId, p.id]);
+  return json({ ok: true });
+});
+
+route("DELETE", "/api/members/:id", "admin", async ({ p, me }) => {
+  if (p.id === me.id) throw new HttpError(400, "Tu ne peux pas supprimer ton propre compte.");
+  const d = await db();
+  const [m] = await d.query<Member>("select role from members where id = $1", [p.id]);
+  if (m?.role === "admin") await assertNotLastAdmin(p.id);
+  await d.query("delete from members where id = $1", [p.id]);
+  return json({ ok: true });
+});
+
+route("POST", "/api/invites", "admin", async ({ req, me }) => {
+  const c = await body(req, z.object({ role: RoleZ, playerId: z.string().max(40).nullable().optional() }));
+  const token = randomToken();
+  await (await db()).query(
+    "insert into invites (token, role, player_id, created_by, expires_at) values ($1,$2,$3,$4, now() + interval '7 days')",
+    [token, c.role, c.playerId ?? null, me.id]);
+  return json({ token }, 201);
+});
+
+route("DELETE", "/api/invites/:token", "admin", async ({ p }) => {
+  await (await db()).query("delete from invites where token = $1 and used_at is null", [p.token]);
+  return json({ ok: true });
+});
+
+// --- reprise des données d'une sauvegarde de la v60 (export JSON du navigateur)
+route("POST", "/api/legacy-import", "admin", async ({ req, me }) => {
+  const c = await body(req, z.object({
+    team: z.string().max(60).optional(),
+    players: z.array(z.object({ id: z.string().max(40), name: z.string().max(40), role: z.string().max(20) })).max(20),
+    avail: z.record(z.record(z.number().int().min(0).max(3))).default({}),
+    scrims: z.array(SeriesZ.omit({ kind: true }).passthrough()).default([]),
+    tournois: z.array(SeriesZ.omit({ kind: true }).passthrough()).default([]),
+  }));
+  const roles = ["Top", "Jungle", "Mid", "ADC", "Support"];
+  const st: Stmt[] = [];
+  if (c.team) st.push(["update team set name = $1 where id = 1", [c.team]]);
+  c.players.forEach((p, i) => st.push([
+    `insert into players (id, name, role, sort) values ($1,$2,$3,$4)
+     on conflict (id) do update set name = $2, role = $3`,
+    [p.id, p.name, roles.includes(p.role) ? p.role : "Top", i]]));
+  for (const [pid, slots] of Object.entries(c.avail)) {
+    if (!c.players.some((p) => p.id === pid)) continue;
+    for (const [slot, status] of Object.entries(slots)) {
+      if (!/^[0-6]-[0-2]$/.test(slot) || !status) continue;
+      st.push([`insert into availability (player_id, slot, status) values ($1,$2,$3)
+        on conflict (player_id, slot) do update set status = $3`, [pid, slot, status]]);
+    }
+  }
+  const all: SeriesIn[] = [
+    ...c.scrims.map((s) => ({ ...(s as Omit<SeriesIn, "kind">), kind: "scrim" as const })),
+    ...c.tournois.map((s) => ({ ...(s as Omit<SeriesIn, "kind">), kind: "tournoi" as const })),
+  ];
+  all.forEach((s) => st.push(...seriesStmts(s, s.id || crypto.randomUUID(), me.id)));
+  await (await db()).tx(st);
+  return json({ players: c.players.length, series: all.length });
+});
+
+// ------------------------------------------------------------------ point d'entrée
+export async function handle(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/\/+$/, "");
+  try {
+    const r = routes.find((x) => x.method === req.method && x.re.test(path));
+    if (!r) throw new HttpError(404, "Route inconnue");
+    const m = path.match(r.re)!;
+    const p: Record<string, string> = {};
+    r.keys.forEach((k, i) => { p[k] = decodeURIComponent(m[i + 1]); });
+    const me = await currentMember(req);
+    if (r.role) {
+      if (!me) throw new HttpError(401, "Connexion requise.");
+      if (!atLeast(me, r.role)) throw new HttpError(403, "Action réservée au rôle " + r.role + ".");
+    }
+    return await r.h({ req, p, me: me as Member });
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    if ((e as { code?: string }).code === "23505") return json({ error: "Cet élément existe déjà." }, 409);
+    console.error(e);
+    return json({ error: "Erreur serveur" }, 500);
+  }
+}

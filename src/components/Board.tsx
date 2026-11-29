@@ -1,0 +1,195 @@
+/** Tableaux de match (une game, ou résumé du BO), portés de la v60. */
+import { useState } from "react";
+import { useApp } from "../lib/ctx";
+import { fD, fT, gdc, gpch, res, spl } from "../lib/format";
+import { boData } from "../lib/stats";
+import { itemIcon, useItemNames } from "../lib/dd";
+import type { Pick, Series, Side } from "../lib/types";
+import { Badge, Portrait } from "./Champ";
+import { RoleIcon, Tkd } from "./icons";
+import { GameFlow } from "./GameFlow";
+
+const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((t, x) => t + f(x), 0);
+const NOPICK: Pick = { pid: "", champ: "", k: 0, d: 0, a: 0, cs: 0, g: 0 };
+
+export function PlayerLink({ pid, name, className = "plk" }: { pid: string; name: string; className?: string }) {
+  const { nav } = useApp();
+  const go = () => { nav("stats", pid); window.scrollTo(0, 0); };
+  return (
+    <b className={className} role="link" tabIndex={0} title={`Voir les stats de ${name}`} onClick={go}
+      onKeyDown={(e) => { if (e.key === "Enter") go(); }}>{name}</b>
+  );
+}
+
+const TRINKETS = new Set([3340, 3363, 3364, 3330]);
+
+/** Build de fin de game : les items, puis la balise (trinket) à part. */
+export function Build({ items }: { items?: number[] }) {
+  const names = useItemNames();
+  if (!items?.length) return null;
+  const main = items.filter((i) => !TRINKETS.has(i)), tk = items.filter((i) => TRINKETS.has(i));
+  const Ic = ({ id, cls = "" }: { id: number; cls?: string }) => (
+    <img className={"itm " + cls} src={itemIcon(id)} alt={names[id] || ""} title={names[id] || `Item ${id}`} loading="lazy" decoding="async"
+      onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+  );
+  return (
+    <span className="its">
+      {main.map((id, i) => <Ic key={i} id={id} />)}
+      {tk.map((id, i) => <Ic key={"t" + i} id={id} cls="tk" />)}
+    </span>
+  );
+}
+
+function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p: Pick; t: number; rev?: boolean; sd: Side; dur: number }) {
+  const kp = t ? Math.round((100 * (p.k + p.a)) / t) + "%" : "—";
+  const sub = [kp + " KP", p.cs ? `${p.cs} CS${dur ? ` (${(p.cs / (dur / 60)).toFixed(1)}/min)` : ""}` : "", p.vs != null ? `${p.vs} vision` : ""].filter(Boolean).join(" · ");
+  const parts = [
+    <Portrait key="pt" c={p.champ} />,
+    <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{p.champ || "—"}</span></div>,
+    <div key="kd" className="kd"><b>{p.k} / {p.d} / {p.a}</b><span>{sub}</span></div>,
+  ];
+  const hasB = !!p.items?.length;
+  return (
+    <div className={`hf${rev ? " r" : ""} s${sd === "Red" ? "R" : "B"}${hasB ? " wb" : ""}`}>
+      {rev ? parts.reverse() : parts}
+      {hasB && <Build items={p.items} />}
+    </div>
+  );
+}
+
+const Bans = ({ list }: { list: string[] }) => <>{list.map((x, i) => <span key={i} className="ban" title={x}><Badge c={x} /></span>)}</>;
+
+export function GameBoard({ s, i }: { s: Series; i: number }) {
+  const { S, can, saveSeries } = useApp();
+  const g = s.games[i];
+  const side: Side = g.side || s.side || "Blue";
+  const os: Side = side === "Blue" ? "Red" : "Blue";
+  const E = g.epicks || [];
+  const tk = sum(g.picks, (p) => p.k), ek = sum(E, (p) => p.k);
+  const td = sum(g.picks, (p) => p.d), ed = sum(E, (p) => p.d);
+  const ta = sum(g.picks, (p) => p.a), ea = sum(E, (p) => p.a);
+  const gdif = g.picks.map((p, j) => (p.g || 0) - ((E[j] || NOPICK).g || 0));
+  const gt = gdif.reduce((a, b) => a + b, 0);
+  const hasG = g.picks.some((p, j) => p.g || (E[j] || NOPICK).g);
+  const pl = (p: Pick) => S.players.find((x) => x.id === p.pid) || { role: "", name: "?", id: "" };
+  const ob = spl(g.bo), eb = spl(g.bt);
+  const patch = gpch(s, g);
+  const move = (d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= s.games.length) return;
+    const games = [...s.games];
+    [games[i], games[j]] = [games[j], games[i]];
+    void saveSeries({ ...s, games });
+  };
+  return (
+    <div className="gm">
+      <div className="gh">
+        <b>Game {i + 1}</b>
+        <span className={`rs ${g.win ? "fw" : "fl"}`}>{g.win ? "WIN" : "LOSS"}</span>
+        {g.dur ? <span className="mut">Durée {fT(g.dur)}</span> : null}
+        {patch ? <span className="fmt pch" title="Patch">Patch {patch}</span> : null}
+        {can("coach") && (
+          <span className="gact">
+            <button title="Déplacer avant" disabled={i === 0} onClick={() => move(-1)}>◀</button>
+            <button title="Déplacer après" disabled={i === s.games.length - 1} onClick={() => move(1)}>▶</button>
+          </span>
+        )}
+      </div>
+      <div className="tm">
+        <div className="mu mh">
+          <div className="th"><b>{S.team}</b><Tkd k={tk} d={td} a={ta} side={side} /></div>
+          <span className="vsx">VS{hasG && <small className={`gd ${gdc(gt)}`} title="Écart d’or total">{fD(gt)}</small>}</span>
+          <div className="th"><Tkd k={ek} d={ed} a={ea} side={os} /><b>{s.opp}</b></div>
+        </div>
+        {g.picks.map((p, j) => {
+          const P = pl(p);
+          const e = E[j] || NOPICK;
+          return (
+            <div className="mu" key={j}>
+              <Half name={P.name} pid={P.id} p={p} t={tk} sd={side} dur={g.dur} />
+              <div className="rc">
+                <span className="ri"><RoleIcon role={P.role} /></span>
+                {(p.g || e.g) ? <small className={`gd ${gdc(gdif[j])}`}>{fD(gdif[j])}</small> : null}
+              </div>
+              <Half name="Adversaire" p={e} t={ek} rev sd={os} dur={g.dur} />
+            </div>
+          );
+        })}
+        {(ob.length > 0 || eb.length > 0) && (
+          <div className="mu mb">
+            <div className={`bl s${side === "Red" ? "R" : "B"}`}><Bans list={ob} /></div>
+            <span className="vsx">BANS</span>
+            <div className={`bl r s${os === "Red" ? "R" : "B"}`}><Bans list={eb} /></div>
+          </div>
+        )}
+      </div>
+      <GameFlow g={g} team={S.team} opp={s.opp} />
+    </div>
+  );
+}
+
+export function BoardAll({ s }: { s: Series }) {
+  const { S } = useApp();
+  const G = s.games;
+  const r = res(s);
+  const { D, bk, bs } = boData(S, s);
+  const TK = sum(G, (g) => sum(g.picks, (x) => x.k)), TD = sum(G, (g) => sum(g.picks, (x) => x.d)), TA = sum(G, (g) => sum(g.picks, (x) => x.a));
+  const EK = sum(G, (g) => sum(g.epicks || [], (x) => x.k)), ED = sum(G, (g) => sum(g.epicks || [], (x) => x.d)), EA = sum(G, (g) => sum(g.epicks || [], (x) => x.a));
+  const gt = sum(G, (g) => g.picks.reduce((u, p, j) => u + ((p.g || 0) - (((g.epicks || [])[j] || NOPICK).g || 0)), 0));
+  const hasG = G.some((g) => g.picks.some((p, j) => p.g || ((g.epicks || [])[j] || NOPICK).g));
+  const half = (rev: boolean, nameEl: JSX.Element, A: ReturnType<typeof boData>["D"][number]["A"], L: ReturnType<typeof boData>["D"][number]["L"], key: "p" | "e", best: number) => {
+    const parts = [
+      <div key="cs" className="cstrip">{L.map((x) => <span key={x.gi} title={`Game ${x.gi + 1} · ${x[key].champ || "—"}`}><Portrait c={x[key].champ} /></span>)}</div>,
+      <div key="nm" className="nm">{nameEl}<span>{best ? <i className="mvp">MVP</i> : null}<em className="ng">{L.length} game{L.length > 1 ? "s" : ""}</em></span></div>,
+      <div key="kd" className="kd"><b>{A.k} / {A.d} / {A.a}</b><span>{["KDA " + A.kda.toFixed(2), A.kp != null ? A.kp + "% KP" : "", A.cspm ? A.cspm.toFixed(1) + " CS/min" : "", A.vspm != null ? A.vspm.toFixed(1) + " vision/min" : ""].filter(Boolean).join(" · ")}</span></div>,
+    ];
+    return (
+      <div className={`hf sm${rev ? " r" : ""}${best ? " best" : ""}`} title={best ? `Meilleur joueur du BO (score ${Math.round(100 * best)}/100)` : undefined}>
+        {rev ? parts.reverse() : parts}
+      </div>
+    );
+  };
+  return (
+    <div className="gm">
+      <div className="gh"><b>Résumé du BO</b><span className={`rs ${r.win ? "fw" : r.draw ? "" : "fl"}`}>{r.w}–{r.l}</span><span className="mut">{G.length} games</span></div>
+      <div className="tm">
+        <div className="mu mh">
+          <div className="th"><b>{S.team}</b><Tkd k={TK} d={TD} a={TA} side="Blue" /></div>
+          <span className="vsx">VS{hasG && <small className={`gd ${gdc(gt)}`} title="Écart d’or total sur le BO">{fD(gt)}</small>}</span>
+          <div className="th"><Tkd k={EK} d={ED} a={EA} side="Red" /><b>{s.opp}</b></div>
+        </div>
+        {D.map((d, i) => (
+          <div className="mu" key={d.pl.id}>
+            {half(false, <PlayerLink pid={d.pl.id} name={d.pl.name} />, d.A, d.L, "p", bk === "p" + i ? bs : 0)}
+            <div className="rc">
+              <span className="ri"><RoleIcon role={d.pl.role} /></span>
+              {d.gl.length ? <small className={`gd ${gdc(d.gd)}`} title="Écart d’or cumulé sur le BO">{fD(d.gd)}</small> : null}
+            </div>
+            {half(true, <b>Adversaire</b>, d.B, d.L, "e", bk === "e" + i ? bs : 0)}
+          </div>
+        ))}
+      </div>
+      <p className="mut" style={{ fontSize: 12.5, margin: "6px 4px 0" }}>
+        Totaux cumulés sur toutes les games du BO. Chaque joueur est comparé à son vis-à-vis (même ligne). Le cadre doré désigne le meilleur joueur du BO (KP, écart d’or, CS/min et KDA).
+      </p>
+    </div>
+  );
+}
+
+/** Onglets Game 1 / Game 2 / … / Résumé d'une série. */
+export function Boards({ s }: { s: Series }) {
+  const [cur, setCur] = useState<number | "all">(0);
+  const n = s.games.length;
+  const c = cur === "all" ? (n > 1 ? "all" : 0) : Math.min(cur, n - 1);
+  return (
+    <>
+      <div className="gtabs">
+        {s.games.map((g, i) => (
+          <button key={i} className={c === i ? "on" : ""} onClick={() => setCur(i)}><i className={g.win ? "fw" : "fl"} />Game {i + 1}</button>
+        ))}
+        {n > 1 && <button className={c === "all" ? "on" : ""} onClick={() => setCur("all")}>Résumé</button>}
+      </div>
+      <div className="gbody">{c === "all" ? <BoardAll s={s} /> : <GameBoard s={s} i={c} />}</div>
+    </>
+  );
+}

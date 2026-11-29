@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.data/
+.env
+.netlify/
+exports/
+__pycache__/
+.claude/
+.vscode/
+*.log

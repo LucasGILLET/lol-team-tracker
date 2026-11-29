@@ -1,0 +1,228 @@
+/** Aperçu : bandeau d'équipe, planning de la semaine, dernier scrim, champions les plus joués. */
+import { useEffect, useState } from "react";
+import { useApp } from "../lib/ctx";
+import { byDate, DAYS, fd, fmtOf, isoD, pct, plural, res, shD, SLOTS } from "../lib/format";
+import { chId } from "../lib/dd";
+import type { Series } from "../lib/types";
+import { Boards } from "../components/Board";
+import { Badge } from "../components/Champ";
+import { RoleIcon } from "../components/icons";
+import { EmptyScrims } from "./SeriesList";
+
+const AVN = ["unk", "ok", "may", "ko"];
+const AVT = ["non renseigné", "dispo", "peut-être", "indispo"];
+
+function Kt({ c, l, v, sm }: { c: string; l: string; v: string; sm: string }) {
+  return <div className="pp-k" style={{ "--c": c } as React.CSSProperties}><span>{l}</span><b>{v}</b><small>{sm}</small></div>;
+}
+
+export function Home() {
+  const { S, roster } = useApp();
+  const G = [...S.scrims].sort(byDate).flatMap((s) => s.games.map((g) => ({ ...g, s })));
+  const w = G.filter((g) => g.win).length;
+  let k = 0, d = 0, a = 0;
+  const agg: Record<string, { n: number; w: number }> = {};
+  G.forEach((g) => g.picks.forEach((p) => {
+    k += p.k; d += p.d; a += p.a;
+    if (p.champ) { const c = (agg[p.champ] ||= { n: 0, w: 0 }); c.n++; if (g.win) c.w++; }
+  }));
+  const sw = S.scrims.filter((s) => res(s).win).length;
+  const kda = G.length ? ((k + a) / Math.max(1, d)).toFixed(2) : "—";
+  const top = Object.entries(agg).sort((x, y) => y[1].n - x[1].n).slice(0, 6);
+  const latest = [...S.scrims].sort((x, y) => byDate(y, x))[0];
+  const tw = S.tournois.filter((x) => res(x).win).length;
+  const np = G.reduce((t, g) => t + g.picks.length, 0);
+  const wrG = G.length ? Math.round((100 * w) / G.length) : null;
+  const C = 2 * Math.PI * 40;
+  const mc = top[0];
+  const ini = (S.team.match(/[A-Za-zÀ-ÿ0-9]+/g) || ["?"]).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+
+  return (
+    <>
+      <section className="hero2">
+        {mc && <img className="h2-bg" src={`https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${chId(mc[0])}_0.jpg`}
+          onError={(e) => e.currentTarget.remove()} decoding="async" alt="" />}
+        <div className="h2-id">
+          <div className="h2-crest" aria-hidden="true">{ini}</div>
+          <div className="h2-tx">
+            <h1>{S.team}</h1>
+            <div className="h2-ro">{roster.map((p) => <span key={p.id} className="pp-role" title={p.name}><RoleIcon role={p.role} />{p.name}</span>)}</div>
+            <div className="h2-fm">
+              <small>Forme récente</small>
+              <div className="form">
+                {G.length ? G.slice(-10).map((g, i) => <i key={i} className={g.win ? "fw" : "fl"} title={g.s.opp}>{g.win ? "W" : "L"}</i>)
+                  : <span className="mut">Aucune game enregistrée</span>}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="pp-rec">
+          <div className="pp-ring">
+            <svg width="96" height="96" viewBox="0 0 96 96">
+              <circle cx="48" cy="48" r="40" fill="none" stroke="var(--pn2)" strokeWidth="9" />
+              {wrG != null && <circle cx="48" cy="48" r="40" fill="none" stroke={wrG >= 50 ? "var(--ok)" : "var(--ko)"} strokeWidth="9"
+                strokeLinecap="round" strokeDasharray={`${((C * w) / G.length).toFixed(1)} ${C.toFixed(1)}`} />}
+            </svg>
+            <b>{wrG == null ? "—" : wrG + "%"}</b>
+          </div>
+          <span>{G.length ? `${w}V – ${G.length - w}D · ${plural(G.length, "game")}` : "Aucune game"}</span>
+        </div>
+        <div className="h2-ks">
+          <Kt c="var(--ac)" l="Scrims" v={`${sw}–${S.scrims.length - sw}`} sm={S.scrims.length ? plural(S.scrims.length, "scrim") + " joué" + (S.scrims.length > 1 ? "s" : "") : "Aucun scrim"} />
+          <Kt c="var(--may)" l="Tournois" v={S.tournois.length ? `${tw}–${S.tournois.length - tw}` : "—"} sm={S.tournois.length ? plural(S.tournois.length, "match") : "Aucun match"} />
+          <Kt c="#a78bfa" l="KDA équipe" v={kda} sm={np ? `moy. ${(k / np).toFixed(1)} / ${(d / np).toFixed(1)} / ${(a / np).toFixed(1)}` : "Aucune game"} />
+        </div>
+      </section>
+      <section className="pz"><Poster /></section>
+      {latest ? (
+        <><h2>Dernier scrim contre {latest.opp}</h2><Boards s={latest} /></>
+      ) : (
+        <><div style={{ height: 16 }} /><EmptyScrims /></>
+      )}
+      <div>
+        <h2>Champions les plus joués</h2>
+        <div className="ccg">
+          {top.length ? top.map(([c, v]) => (
+            <div className="cc" key={c}>
+              <Badge c={c} />
+              <div><b>{c}</b><span>{plural(v.n, "game")}</span></div>
+              <div><b>{pct(v.w, v.n)}</b><div className="bar"><i style={{ width: `${v.n ? (100 * v.w) / v.n : 0}%` }} /></div></div>
+            </div>
+          )) : <div className="pn mut">Pas encore de champions saisis.</div>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Poster() {
+  const { S, roster, can, nav, openDr } = useApp();
+  const [wkOff, setWk] = useState(0);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    // Rafraîchit « aujourd'hui » quand on revient sur l'onglet un autre jour.
+    const f = () => { if (!document.hidden) tick((x) => x + 1); };
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  }, []);
+  const n = roster.length;
+  const slot = (di: number, si: number) => {
+    const v = roster.map((p) => (S.avail[p.id] || {})[`${di}-${si}`] || 0);
+    const ok = v.filter((x) => x === 1).length, may = v.filter((x) => x === 2).length;
+    return { v, ok, may, sc: ok + may * 0.5 };
+  };
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const tk = isoD(t0);
+  const start = new Date(t0); start.setDate(start.getDate() + 7 * wkOff);
+  const end = new Date(start); end.setDate(end.getDate() + 6);
+  const mday = new Set(S.tournois.map((x) => x.date));
+  const days = [...Array(7)].map((_, i) => {
+    const d = new Date(start); d.setDate(d.getDate() + i);
+    const di = (d.getDay() + 6) % 7, key = isoD(d);
+    return { d, di, key, today: key === tk, matches: S.tournois.filter((x) => x.date === key), scrims: S.scrims.filter((x) => x.date === key), slots: SLOTS.map((_, si) => slot(di, si)) };
+  });
+  let bestSc = 0;
+  days.forEach((x) => { if (!x.matches.length) x.slots.forEach((c) => { if (c.sc > bestSc) bestSc = c.sc; }); });
+  let topDone = false;
+  const up = (a: Series[]) => a.filter((x) => x.date >= tk).sort(byDate);
+  const nm = up(S.tournois)[0], ns = up(S.scrims)[0];
+  const rel = (k: string) => {
+    const x = Math.round((+new Date(k + "T00:00:00") - +t0) / 864e5);
+    return x <= 0 ? "Aujourd’hui" : x === 1 ? "Demain" : `Dans ${x} jours`;
+  };
+  let sug: { k: string; di: number; si: number; c: ReturnType<typeof slot> } | null = null;
+  for (let i = 0; i < 14; i++) {
+    const d = new Date(t0); d.setDate(d.getDate() + i);
+    const di = (d.getDay() + 6) % 7, k = isoD(d);
+    if (mday.has(k)) continue;
+    for (let si = 0; si < SLOTS.length; si++) {
+      const c = slot(di, si);
+      if (c.sc > 0 && (!sug || c.sc > sug.c.sc + 1e-9)) sug = { k, di, si, c };
+    }
+  }
+  const hasAv = roster.some((p) => Object.values(S.avail[p.id] || {}).some((v) => v));
+  const style = (c: string) => ({ "--c": c } as React.CSSProperties);
+  const evC = (lbl: string, col: string, e: Series, sub: string) => (
+    <div className="pz-c" style={style(col)}><span>{lbl}</span><b>vs {e.opp}</b><small>{sub}</small><em>{rel(e.date)} · {fd(e.date)}</em></div>
+  );
+  const none = (lbl: string, sub: string, btn: JSX.Element | null) => (
+    <div className="pz-c" style={style("var(--mut)")}><span>{lbl}</span><b>Aucun planifié</b><small>{sub}</small>{btn}</div>
+  );
+  const go = (t: "tournois" | "scrims") => { nav(t); window.scrollTo(0, 0); };
+
+  return (
+    <>
+      <div className="pz-top">
+        <div>
+          <h2 className="pz-t">Planning</h2>
+          <div className="pz-r">{wkOff ? "Semaine du " : "7 prochains jours · "}{shD(start)} – {shD(end)}</div>
+        </div>
+        <div className="pz-nav">
+          <button aria-label="Semaine précédente" disabled={!wkOff} onClick={() => setWk(Math.max(0, wkOff - 1))}>‹</button>
+          <button disabled={!wkOff} onClick={() => setWk(0)}>Aujourd’hui</button>
+          <button aria-label="Semaine suivante" onClick={() => setWk(wkOff + 1)}>›</button>
+          <button onClick={() => openDr("dispos")}>Modifier les dispos</button>
+        </div>
+      </div>
+      <div className="pz-hero">
+        {nm ? evC("Prochain match", "var(--may)", nm, [nm.comp, nm.phase, "BO" + fmtOf(nm)].filter(Boolean).join(" · "))
+          : none("Prochain match", "Tournois et ligue", can("coach") ? <button className="lnk" onClick={() => openDr("tournoi")}>+ Saisir un match</button> : null)}
+        {ns ? evC("Prochain scrim", "var(--ac)", ns, "BO" + fmtOf(ns))
+          : none("Prochain scrim", "Pas de scrim à venir", can("coach") ? <button className="lnk" onClick={() => openDr("scrim")}>+ Saisir un scrim</button> : null)}
+        {sug ? (
+          <div className="pz-c" style={style(sug.c.ok === n ? "var(--ok)" : "var(--may)")}>
+            <span>Créneau conseillé</span><b>{DAYS[sug.di]} {SLOTS[sug.si]}</b>
+            <small>{sug.c.ok}/{n} dispos{sug.c.may ? ` · ${sug.c.may} peut-être` : ""}</small>
+            <em>{rel(sug.k)} · {fd(sug.k)}</em>
+          </div>
+        ) : (
+          <div className="pz-c" style={style("var(--mut)")}>
+            <span>Créneau conseillé</span><b>—</b><small>Renseigne les dispos</small>
+            <button className="lnk" onClick={() => openDr("dispos")}>Modifier les dispos</button>
+          </div>
+        )}
+      </div>
+      {!hasAv && <p className="pz-hint">Renseigne les disponibilités de chacun avec « Modifier les dispos » pour voir les créneaux d’entraînement.</p>}
+      <div className="pz-g">
+        <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Matchs &amp; scrims</span>{SLOTS.map((l) => <span key={l}>{l}</span>)}</div>
+        {days.map((x) => (
+          <div key={x.key} className={`pz-row${x.today ? " today" : ""}${x.matches.length ? " match" : ""}`}>
+            <div className="pz-day">
+              <b>{DAYS[x.di]}</b>
+              <span>{x.d.getDate()}/{String(x.d.getMonth() + 1).padStart(2, "0")}{x.today && <i className="pz-live" title="Aujourd’hui" />}</span>
+            </div>
+            <div className="pz-ev-w">
+              {x.matches.map((m) => (
+                <button key={m.id} className="pz-ev m" title="Voir dans Tournois" onClick={() => go("tournois")}>
+                  <em>MATCH</em><b>{m.opp}</b><span>{[m.comp, m.phase].filter(Boolean).join(" · ") || "Tournoi"}</span>
+                </button>
+              ))}
+              {x.scrims.map((m) => (
+                <button key={m.id} className="pz-ev s" title="Voir dans Scrims" onClick={() => go("scrims")}><em>SCRIM</em><b>{m.opp}</b></button>
+              ))}
+            </div>
+            {x.slots.map((c, si) => {
+              const isTop = !topDone && !x.matches.length && bestSc > 0 && c.sc === bestSc;
+              if (isTop) topDone = true;
+              const cls = `pz-s${n && c.ok === n ? " full" : n && c.ok + c.may === n ? " near" : ""}${isTop ? " top" : ""}`;
+              return (
+                <div key={si} className={cls} data-l={SLOTS[si].slice(0, 3)} title={`${c.ok}/${n} dispos${c.may ? `, ${c.may} peut-être` : ""}`}>
+                  <span className="pz-p">
+                    {roster.map((p, j) => <i key={p.id} className={AVN[c.v[j]]} title={`${p.name} : ${AVT[c.v[j]]}`}><RoleIcon role={p.role} /></i>)}
+                  </span>
+                  <b>{c.ok}/{n}</b>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="pz-lg">
+        {roster.map((p) => <span key={p.id}><RoleIcon role={p.role} />{p.name}</span>)}
+        <span className="sep" />
+        <span><i className="ok" />dispo</span><span><i className="may" />peut-être</span><span><i className="ko" />indispo</span><span><i className="unk" />non renseigné</span>
+        <span style={{ color: "var(--may)" }}>★ meilleur créneau</span>
+      </div>
+    </>
+  );
+}

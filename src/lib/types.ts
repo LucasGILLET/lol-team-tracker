@@ -1,0 +1,87 @@
+export const ROLES = ["Top", "Jungle", "Mid", "ADC", "Support"] as const;
+export type Side = "Blue" | "Red";
+
+export interface Player {
+  id: string;
+  name: string;
+  role: string;
+  riotId: string;
+  active: boolean;
+}
+
+export interface Pick {
+  pid: string;
+  champ: string;
+  k: number;
+  d: number;
+  a: number;
+  cs: number;
+  g: number;
+  gd15?: number | null;
+  gd25?: number | null;
+  sk?: number | null;
+  sd?: number | null;
+  dmg?: number | null;
+  /** Score de vision, wards posées, wards détruites, pinks (balises de contrôle) achetées. */
+  vs?: number | null;
+  wp?: number | null;
+  wk?: number | null;
+  cw?: number | null;
+  items?: number[];
+  build?: { t: number; id: number }[];
+}
+
+/**
+ * Événement du déroulé d'une partie. `us` : à l'avantage de notre équipe.
+ * k = kill | dragon | baron | herald | grubs | atakhan | tower | inhib.
+ * Kill : a = tueur, b = victime (champions). Dragon : sub = élément. Tourelle : sub = "VOIE|NIVEAU". Inhibiteur : sub = voie.
+ */
+export interface GameEvent { t: number; k: string; us: boolean; a?: string; b?: string; sub?: string }
+
+export interface Game {
+  win: boolean;
+  side: Side;
+  dur: number;
+  patch?: string;
+  bo: string;
+  bt: string;
+  ep?: string;
+  picks: Pick[];
+  epicks: Pick[];
+  lcuGameId?: number | null;
+  events?: GameEvent[];
+}
+
+export interface Series {
+  id: string;
+  kind: "scrim" | "tournoi";
+  date: string;
+  opp: string;
+  fmt: number;
+  patch: string;
+  side: Side;
+  notes: string;
+  comp: string;
+  phase: string;
+  games: Game[];
+}
+
+export interface TeamState {
+  team: string;
+  players: Player[];
+  avail: Record<string, Record<string, number>>;
+  scrims: Series[];
+  tournois: Series[];
+}
+
+export type MemberRole = "player" | "coach" | "admin";
+
+export interface Me {
+  id: string;
+  name: string;
+  email: string;
+  role: MemberRole;
+  playerId: string | null;
+}
+
+export type Tab = "home" | "scrims" | "tournois" | "stats" | "import" | "admin";

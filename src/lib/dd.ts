@@ -1,0 +1,89 @@
+/** Données Data Dragon (noms et identifiants des champions), en cache 24 h comme dans la v60. */
+import { useSyncExternalStore } from "react";
+
+export const CHAMPS = "Aatrox,Ahri,Akali,Akshan,Alistar,Ambessa,Amumu,Anivia,Annie,Aphelios,Ashe,Aurelion Sol,Aurora,Azir,Bard,Bel'Veth,Blitzcrank,Brand,Braum,Briar,Caitlyn,Camille,Cassiopeia,Cho'Gath,Corki,Darius,Diana,Dr. Mundo,Draven,Ekko,Elise,Evelynn,Ezreal,Fiddlesticks,Fiora,Fizz,Galio,Gangplank,Garen,Gnar,Gragas,Graves,Gwen,Hecarim,Heimerdinger,Hwei,Illaoi,Irelia,Ivern,Janna,Jarvan IV,Jax,Jayce,Jhin,Jinx,K'Sante,Kai'Sa,Kalista,Karma,Karthus,Kassadin,Katarina,Kayle,Kayn,Kennen,Kha'Zix,Kindred,Kled,Kog'Maw,LeBlanc,Lee Sin,Leona,Lillia,Lissandra,Lucian,Lulu,Lux,Malphite,Malzahar,Maokai,Master Yi,Mel,Milio,Miss Fortune,Mordekaiser,Morgana,Naafiri,Nami,Nasus,Nautilus,Neeko,Nidalee,Nilah,Nocturne,Nunu & Willump,Olaf,Orianna,Ornn,Pantheon,Poppy,Pyke,Qiyana,Quinn,Rakan,Rammus,Rek'Sai,Rell,Renata Glasc,Renekton,Rengar,Riven,Rumble,Ryze,Samira,Sejuani,Senna,Seraphine,Sett,Shaco,Shen,Shyvana,Singed,Sion,Sivir,Skarner,Smolder,Sona,Soraka,Swain,Sylas,Syndra,Tahm Kench,Taliyah,Talon,Taric,Teemo,Thresh,Tristana,Trundle,Tryndamere,Twisted Fate,Twitch,Udyr,Urgot,Varus,Vayne,Veigar,Vel'Koz,Vex,Vi,Viego,Viktor,Vladimir,Volibear,Warwick,Wukong,Xayah,Xerath,Xin Zhao,Yasuo,Yone,Yorick,Yunara,Yuumi,Zac,Zed,Zeri,Ziggs,Zilean,Zoe,Zyra".split(",");
+
+const SPECIAL: Record<string, string> = {
+  "Kai'Sa": "Kaisa", "Cho'Gath": "Chogath", "Kha'Zix": "Khazix", "Vel'Koz": "Velkoz", "Bel'Veth": "Belveth",
+  LeBlanc: "Leblanc", Wukong: "MonkeyKing", "Nunu & Willump": "Nunu", "Renata Glasc": "Renata",
+};
+
+export const norm = (x: string) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "");
+
+interface DDList { id: string; name: string; key: number }
+interface DDState { v: string | null; byNorm: Record<string, string>; byKey: Record<number, string>; names: string[] }
+
+let st: DDState = build(null, []);
+const subs = new Set<() => void>();
+
+function build(v: string | null, l: DDList[]): DDState {
+  const byNorm: Record<string, string> = {};
+  const byKey: Record<number, string> = {};
+  l.forEach((x) => { byNorm[norm(x.name)] = x.id; byKey[x.key] = x.name; });
+  const names = [...new Set([...CHAMPS, ...l.map((x) => x.name)])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { v, byNorm, byKey, names };
+}
+
+try {
+  const c = JSON.parse(localStorage.getItem("ddcache2") || "null");
+  if (c && c.l) st = build(c.v, c.l);
+} catch { /* pas de cache */ }
+
+export async function loadDD() {
+  try {
+    const c = JSON.parse(localStorage.getItem("ddcache2") || "null");
+    if (c && c.t && Date.now() - c.t < 864e5) return;
+  } catch { /* ignore */ }
+  try {
+    const v = (await (await fetch("https://ddragon.leagueoflegends.com/api/versions.json")).json())[0] as string;
+    const j = await (await fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/en_US/champion.json`)).json();
+    const l: DDList[] = Object.values(j.data as Record<string, { id: string; name: string; key: string }>)
+      .map((x) => ({ id: x.id, name: x.name, key: +x.key }));
+    st = build(v, l);
+    try { localStorage.setItem("ddcache2", JSON.stringify({ v, l, t: Date.now() })); } catch { /* ignore */ }
+    subs.forEach((f) => f());
+  } catch {
+    console.warn("Data Dragon indisponible, pastilles utilisées à la place.");
+  }
+}
+
+export const useDD = () =>
+  useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => st);
+
+export const ddVer = () => st.v || "15.24.1";
+export const guessId = (c: string) => SPECIAL[c] || String(c).replace(/[^A-Za-z0-9]/g, "");
+export const chId = (c: string) => st.byNorm[norm(c)] || guessId(c);
+export const champByKey = (key: number) => st.byKey[key] || "";
+/** Nom officiel d'un champion à partir d'une saisie approximative. */
+export const canonChamp = (n: string) => {
+  const k = norm(n);
+  return st.names.find((x) => norm(x) === k) || n.trim();
+};
+// ------------------------------------------------------------------ items (noms français, pour les infobulles)
+let items: Record<number, string> = {};
+const itemSubs = new Set<() => void>();
+try {
+  const c = JSON.parse(localStorage.getItem("dditems") || "null");
+  if (c && c.m) items = c.m;
+} catch { /* pas de cache */ }
+
+export async function loadItems() {
+  try {
+    const c = JSON.parse(localStorage.getItem("dditems") || "null");
+    if (c && c.t && Date.now() - c.t < 864e5) return;
+  } catch { /* ignore */ }
+  try {
+    const v = st.v || (await (await fetch("https://ddragon.leagueoflegends.com/api/versions.json")).json())[0];
+    const j = await (await fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/fr_FR/item.json`)).json();
+    const m: Record<number, string> = {};
+    Object.entries(j.data as Record<string, { name: string }>).forEach(([id, x]) => { m[+id] = x.name; });
+    items = m;
+    try { localStorage.setItem("dditems", JSON.stringify({ m, t: Date.now() })); } catch { /* ignore */ }
+    itemSubs.forEach((f) => f());
+  } catch { /* noms indisponibles : les icônes restent affichées */ }
+}
+export const useItemNames = () =>
+  useSyncExternalStore((f) => { itemSubs.add(f); return () => { itemSubs.delete(f); }; }, () => items);
+export const itemIcon = (id: number) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/item/${id}.png`;
+
+export const splash = (c: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${chId(c)}_0.jpg`;

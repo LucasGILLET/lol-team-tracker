@@ -1,0 +1,207 @@
+/* Compléments à la v60 : connexion, import, administration, notifications. */
+#root main { max-width: 1040px; margin: 0 auto; padding: 22px; }
+
+.who { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; background: none; border-color: transparent; padding: 4px 8px; }
+.who small { color: var(--mut); font-size: 11.5px; }
+.who:hover { border-color: var(--bd); }
+
+/* Sélecteur de champion (même rendu que #dd de la v60) */
+.ddl { position: fixed; z-index: 60; background: var(--pn); border: 1px solid var(--bd); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.5); max-height: 280px; overflow: auto; }
+.ddl div { padding: 6px 10px; cursor: pointer; display: flex; align-items: center; white-space: nowrap; }
+.ddl div:hover, .ddl div.hi { background: var(--pn2); }
+.ddl .ic, .ddl .bg { width: 30px; height: 30px; }
+
+/* Écrans de connexion */
+.auth { min-height: 100vh; display: grid; place-items: center; padding: 20px 16px; }
+.auth-card { width: min(420px, 100%); background: var(--pn); border: 1px solid var(--bd); border-radius: 18px; padding: 26px; display: flex; flex-direction: column; gap: 12px; }
+.auth-card h1 { font-size: 24px; }
+.auth-card .brand { margin-bottom: 6px; }
+.auth-card label { display: flex; flex-direction: column; gap: 5px; color: var(--mut); font-size: 13px; font-weight: 600; }
+.auth-card input { width: 100%; padding: 10px 12px; color: var(--fg); font-weight: 400; font-size: 15px; }
+.auth-card p { margin: 0; }
+.err { color: var(--ko); }
+.small { font-size: 12.5px; }
+
+/* Import */
+.drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 26px; border: 1.5px dashed var(--bd); border-radius: 12px; cursor: pointer; background: var(--pn2); text-align: center; }
+.drop:hover { border-color: var(--ac); }
+.small-drop { padding: 14px; }
+.imap .row { margin-bottom: 6px; }
+.imn { min-width: 200px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.igame { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 10px; margin-top: 8px; border-radius: 10px; background: var(--pn2); }
+.icn { display: inline-flex; gap: 2px; }
+.icn .ic, .icn .bg { width: 26px; height: 26px; margin: 0; }
+code { background: var(--pn2); border: 1px solid var(--bd); border-radius: 5px; padding: 0 5px; font-size: .92em; }
+
+/* Notification */
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 80; max-width: min(560px, calc(100% - 32px)); padding: 10px 16px; border-radius: 10px; background: var(--pn2); border: 1px solid var(--bd); box-shadow: 0 8px 24px rgba(0,0,0,.45); font-weight: 600; }
+.toast.ok { border-color: rgba(47,191,138,.6); }
+.toast.err { border-color: var(--ko); color: #ffd7db; }
+
+button:disabled { opacity: .5; cursor: default; }
+
+/* ------------------------------------------------------------------ finitions visuelles */
+/* Fond d'ambiance discret sur toutes les pages (Scrims et pages joueur gardent le leur, plus marqué). */
+body:not(.tb-scrim):not(.tb-pl) {
+  background:
+    radial-gradient(1200px 700px at 0% 0%, rgba(79,131,255,.075), transparent 60%),
+    radial-gradient(1100px 800px at 100% 100%, rgba(168,85,247,.06), transparent 65%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* En-tête : translucide, liseré lumineux, onglet actif souligné */
+.top {
+  background: rgba(12,15,24,.82);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  backdrop-filter: saturate(1.4) blur(12px);
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, rgba(79,131,255,.0), rgba(79,131,255,.45) 30%, rgba(168,85,247,.4) 70%, rgba(168,85,247,0)) 1;
+}
+.brand i {
+  display: grid; place-items: center; font-style: normal; font-size: 12px; letter-spacing: .02em; color: #fff;
+  background: linear-gradient(140deg, #6b97ff, var(--ac) 55%, #3057d6);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.12) inset, 0 4px 14px rgba(79,131,255,.35);
+}
+#nav { scrollbar-width: none; }
+#nav::-webkit-scrollbar { display: none; }
+#nav button { position: relative; border-radius: 8px; transition: color .15s, background-color .15s; }
+#nav button:hover { color: var(--fg); background: rgba(255,255,255,.04); }
+#nav button.on { background: rgba(79,131,255,.12); color: #fff; }
+#nav button.on::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 1px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--ac), #a78bfa); box-shadow: 0 0 10px rgba(79,131,255,.6);
+}
+
+/* Boutons et champs : retours au survol et au focus */
+button { transition: border-color .15s, background-color .15s, filter .15s, transform .1s; }
+button:not(:disabled):hover { border-color: #3b4669; }
+button:not(:disabled):active { transform: translateY(1px); }
+.pri:not(:disabled):hover { filter: brightness(1.1); border-color: var(--ac); box-shadow: 0 4px 16px rgba(79,131,255,.3); }
+.del:not(:disabled):hover { background: rgba(238,90,104,.1); border-color: rgba(238,90,104,.45); }
+input, select, textarea { transition: border-color .15s, box-shadow .15s; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ac); box-shadow: 0 0 0 3px rgba(79,131,255,.18); }
+
+/* Cartes : léger relief */
+.card, .pn, .pp-card, .tm, .sc2, .kpi > div, .pp-k, .cc { box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 6px 20px rgba(0,0,0,.18); }
+.sc2 > summary { border-radius: 14px; transition: background-color .15s; }
+.sc2 > summary:hover { background: rgba(255,255,255,.025); }
+.cc { transition: border-color .15s, transform .15s; }
+.cc:hover { border-color: #3b4669; transform: translateY(-1px); }
+.pp-row, .pp-crow { transition: background-color .15s; border-radius: 10px; }
+.pp-list > .pp-row:hover { background: rgba(255,255,255,.025); }
+
+/* Build de fin de game : sa propre ligne sous le nom et le KDA, le portrait couvre les deux lignes */
+.hf.wb { row-gap: 6px; }
+.hf.wb .pt { grid-row: 1 / 3; align-self: center; }
+.hf.wb .its { grid-row: 2; grid-column: 2 / 4; display: flex; gap: 3px; }
+.hf.wb.r .its { grid-column: 1 / 3; justify-content: flex-end; }
+.itm { width: 22px; height: 22px; border-radius: 5px; background: var(--bg); box-shadow: 0 0 0 1px rgba(255,255,255,.08); flex: none; }
+.itm.tk { border-radius: 50%; margin-left: 4px; }
+.hf.r .itm.tk { margin-left: 0; margin-right: 4px; order: -1; }
+@media (max-width: 760px) {
+  .itm { width: 17px; height: 17px; }
+  .hf.wb .its { grid-column: 1 / -1; gap: 2px; flex-wrap: wrap; }
+  .hf.wb.r .its { grid-column: 1 / -1; }
+  .hf.wb .pt { grid-row: auto; }
+}
+
+/* Déroulé de la partie (kills par minute + objectifs) */
+.flow { margin-top: 10px; background: var(--pn); border: 1px solid var(--bd); border-radius: 14px; padding: 14px 16px 12px; box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 6px 20px rgba(0,0,0,.18); }
+.flow-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 6px; }
+.flow-h > b { font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 16px; flex: 1; min-width: 160px; }
+.flow-k { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.flow-k i, .flow-lg i, .flow-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.flow-p { font-size: 12.5px; font-weight: 700; color: var(--may); background: rgba(240,180,76,.12); border: 1px solid rgba(240,180,76,.35); padding: 2px 9px; border-radius: 999px; }
+.flow-c { position: relative; }
+.flow-c svg { width: 100%; height: auto; display: block; overflow: visible; }
+.flow-grid { stroke: var(--bd); stroke-dasharray: 2 4; }
+.flow-axis { stroke: #3b4669; stroke-width: 1.2; }
+.flow-t { fill: var(--mut); font-size: 11px; font-variant-numeric: tabular-nums; }
+.flow-peak { fill: rgba(240,180,76,.13); stroke: rgba(240,180,76,.55); stroke-dasharray: 4 3; }
+.flow-o { cursor: default; }
+.flow-o:hover circle { stroke-width: 2.4; }
+.flow-tip { position: absolute; transform: translate(-50%, 10px); z-index: 5; pointer-events: none; background: #0b0e16; border: 1px solid var(--bd); border-radius: 8px; padding: 7px 10px; font-size: 12px; white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.5); max-width: 320px; }
+.flow-tip[style*="bottom"] { transform: translate(-50%, -10px); }
+.flow-tip div { display: flex; align-items: center; gap: 6px; color: var(--mut); }
+.flow-tip .flow-tip-h { color: var(--fg); font-weight: 700; margin-bottom: 2px; }
+.flow-lg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 6px; font-size: 12.5px; color: var(--mut); }
+.flow-lg span { display: inline-flex; align-items: center; gap: 6px; }
+.flow-lg .sep { flex: 1; }
+
+/* Vision */
+.pp-card > h2 .uic { color: #2dd4bf; }
+table.vis td, table.vis th { padding: 9px 10px; }
+table.vis th.c, table.vis td.c { text-align: center; }
+table.vis tbody tr:hover { background: rgba(255,255,255,.025); }
+table.vis tr:last-child td { border-bottom: 0; }
+.vri { display: inline-grid; width: 28px; height: 28px; margin-right: 10px; vertical-align: middle; }
+.vri .rico { width: 16px; height: 16px; }
+.pp-gd.pos { color: var(--ok); } .pp-gd.neg { color: var(--ko); }
+
+/* Apparition douce au changement d'onglet */
+.page { animation: pageIn .22s ease-out; }
+@keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Barres de défilement assorties au thème */
+* { scrollbar-color: #2b3350 transparent; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2b3350; border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Panneau latéral */
+#dr { box-shadow: -20px 0 60px rgba(0,0,0,.45); }
+#drt button { transition: background-color .15s, color .15s; }
+
+/* Écrans de connexion : même ambiance hextech que l'onglet Scrims */
+.auth { position: relative; overflow: hidden; }
+.auth::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(900px 600px at 15% 10%, rgba(79,131,255,.16), transparent 60%),
+    radial-gradient(900px 700px at 90% 90%, rgba(168,85,247,.14), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48.5' viewBox='0 0 28 48.5'%3E%3Cpath d='M14 0L28 8.08V24.25L14 32.33L0 24.25V8.08ZM14 32.33V48.5' fill='none' stroke='%23f5c542' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E") 0 0/56px 97px repeat,
+    #080b12;
+}
+.auth-card {
+  background: linear-gradient(180deg, rgba(28,34,51,.92), rgba(21,26,40,.94));
+  box-shadow: 0 0 0 1px rgba(79,131,255,.08), 0 24px 70px rgba(0,0,0,.55);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.auth-card .brand i { width: 30px; height: 30px; border-radius: 9px; }
+
+/* Import : zone de dépôt */
+.drop { transition: border-color .15s, background-color .15s; }
+.drop:hover, .drop.dg { border-color: var(--ac); background: rgba(79,131,255,.07); }
+.drop svg { width: 30px; height: 30px; color: var(--ac); margin-bottom: 4px; }
+.card > h2 { display: flex; align-items: center; gap: 10px; }
+.card > h2 .step {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: 13px;
+  background: rgba(79,131,255,.15); color: var(--ac); border: 1px solid rgba(79,131,255,.35);
+}
+.steph { display: flex; align-items: center; gap: 10px; }
+.steph .step { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: 13px; background: rgba(79,131,255,.15); color: var(--ac); border: 1px solid rgba(79,131,255,.35); }
+.refill { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(79,131,255,.08); border: 1px solid rgba(79,131,255,.3); }
+.refill > div { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
+.igame { border: 1px solid transparent; transition: border-color .15s; }
+.igame:hover { border-color: var(--bd); }
+
+/* Notification : glisse depuis le bas */
+.toast { animation: toastIn .2s ease-out; display: flex; align-items: center; gap: 10px; }
+.toast::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.toast.err::before { background: var(--ko); }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .page, .toast { animation: none; }
+  button, .cc { transition: none; }
+}
+@media (max-width: 760px) {
+  .top { gap: 8px 10px; padding: 10px 16px 6px; flex-wrap: wrap; }
+  .top .brand { flex: 1; min-width: 0; }
+  .top .brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #nav { order: 3; flex-basis: 100%; margin: 0 -6px; }
+  .sc2 > summary { flex-wrap: wrap; row-gap: 6px; gap: 6px 12px; }
+  .who { display: none; }
+  #root main { padding: 16px; }
+}

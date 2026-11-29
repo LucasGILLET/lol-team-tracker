@@ -1,0 +1,78 @@
+// Schéma de la base (idempotent : exécuté au démarrage de l'API).
+export const SCHEMA_SQL = `-- Schéma de la base (idempotent : exécuté au démarrage de l'API).
+
+create table if not exists team (
+  id   int primary key default 1 check (id = 1),
+  name text not null default 'Mon équipe'
+);
+insert into team (id) values (1) on conflict do nothing;
+
+create table if not exists players (
+  id      text primary key,
+  name    text not null,
+  role    text not null,
+  riot_id text,
+  sort    int not null default 0,
+  active  boolean not null default true
+);
+
+create table if not exists members (
+  id            uuid primary key default gen_random_uuid(),
+  email         text not null unique,
+  name          text not null,
+  password_hash text not null,
+  role          text not null check (role in ('player', 'coach', 'admin')),
+  player_id     text references players(id) on delete set null,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists invites (
+  token      text primary key,
+  role       text not null check (role in ('player', 'coach', 'admin')),
+  player_id  text references players(id) on delete set null,
+  created_by uuid references members(id) on delete set null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at    timestamptz
+);
+
+create table if not exists series (
+  id         text primary key,
+  kind       text not null check (kind in ('scrim', 'tournoi')),
+  date       text not null,
+  opp        text not null,
+  fmt        int  not null default 3,
+  patch      text not null default '',
+  side       text not null default 'Blue',
+  notes      text not null default '',
+  comp       text not null default '',
+  phase      text not null default '',
+  updated_at timestamptz not null default now(),
+  updated_by uuid references members(id) on delete set null
+);
+
+create table if not exists games (
+  id          bigserial primary key,
+  series_id   text not null references series(id) on delete cascade,
+  idx         int  not null,
+  lcu_game_id bigint unique,
+  win         boolean not null,
+  side        text not null,
+  dur         int  not null default 0,
+  patch       text not null default '',
+  bo          text not null default '',
+  bt          text not null default '',
+  picks       jsonb not null default '[]',
+  epicks      jsonb not null default '[]'
+);
+create index if not exists games_series_idx on games (series_id, idx);
+-- Déroulé de la partie (kills et objectifs horodatés), ajouté après la première version.
+alter table games add column if not exists events jsonb not null default '[]';
+
+create table if not exists availability (
+  player_id text not null references players(id) on delete cascade,
+  slot      text not null,
+  status    int  not null,
+  primary key (player_id, slot)
+);
+`;

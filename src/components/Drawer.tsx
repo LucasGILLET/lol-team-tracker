@@ -1,0 +1,336 @@
+/** Panneau latéral « Saisir des données » : scrim, tournoi, disponibilités, équipe, compte. */
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { useApp, type DrTab } from "../lib/ctx";
+import { DAYS, fT, fmtOf, pT, SLOTS } from "../lib/format";
+import { canonChamp } from "../lib/dd";
+import { ROLES, type Game, type Pick, type Player, type Series, type Side } from "../lib/types";
+import { ChampInput } from "./ChampInput";
+import { RoleIcon } from "./icons";
+
+const ST = ["—", "✓", "~", "✗"];
+
+export function Drawer({ open, tab, editId, onTab, onClose }: {
+  open: boolean; tab: DrTab; editId: string | null; onTab: (t: DrTab) => void; onClose: () => void;
+}) {
+  const { can } = useApp();
+  const T: [DrTab, string][] = can("coach")
+    ? [["scrim", "Scrim"], ["tournoi", "Tournoi / ligue"], ["dispos", "Disponibilités"], ["equipe", "Équipe"], ["compte", "Mon compte"]]
+    : [["dispos", "Disponibilités"], ["compte", "Mon compte"]];
+  const cur = T.some(([k]) => k === tab) ? tab : T[0][0];
+  return (
+    <>
+      <div id="ov" onClick={onClose} />
+      <aside id="dr" aria-hidden={!open}>
+        <div className="dh"><b>Saisir des données</b><button onClick={onClose}>Fermer</button></div>
+        <div id="drt">{T.map(([k, v]) => <button key={k} className={k === cur ? "on" : ""} onClick={() => onTab(k)}>{v}</button>)}</div>
+        <div id="drb">
+          {open && (cur === "scrim" || cur === "tournoi") && <SeriesForm key={cur + (editId || "new")} tournoi={cur === "tournoi"} editId={editId} onDone={onClose} />}
+          {open && cur === "dispos" && <DisposForm />}
+          {open && cur === "equipe" && <TeamForm />}
+          {open && cur === "compte" && <AccountForm />}
+        </div>
+      </aside>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ scrim / tournoi
+type PF = Record<"champ" | "k" | "d" | "a" | "cs" | "g" | "gd15" | "gd25" | "sk" | "sd" | "dmg" | "vs" | "wp" | "wk" | "cw", string>;
+interface FG { key: number; win: boolean; side: Side; dur: string; bo: string; bt: string; rows: Record<string, { p: PF; e: PF }>; lcuGameId?: number | null; keep: Record<string, Pick | undefined>; events?: Game["events"] }
+
+const emptyPF = (): PF => ({ champ: "", k: "0", d: "0", a: "0", cs: "0", g: "0", gd15: "", gd25: "", sk: "", sd: "", dmg: "", vs: "", wp: "", wk: "", cw: "" });
+const toPF = (p?: Pick): PF => p ? {
+  champ: p.champ || "", k: String(p.k ?? 0), d: String(p.d ?? 0), a: String(p.a ?? 0), cs: String(p.cs || 0), g: String(p.g || 0),
+  gd15: p.gd15 == null ? "" : String(p.gd15), gd25: p.gd25 == null ? "" : String(p.gd25), sk: p.sk == null ? "" : String(p.sk),
+  sd: p.sd == null ? "" : String(p.sd), dmg: p.dmg == null ? "" : String(p.dmg),
+  vs: p.vs == null ? "" : String(p.vs), wp: p.wp == null ? "" : String(p.wp), wk: p.wk == null ? "" : String(p.wk), cw: p.cw == null ? "" : String(p.cw),
+} : emptyPF();
+let gameKey = 1;
+
+function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: string | null; onDone: () => void }) {
+  const { S, roster, saveSeries, reload, toast, nav } = useApp();
+  const coll = tournoi ? S.tournois : S.scrims;
+  const es = editId ? coll.find((x) => x.id === editId) : undefined;
+  const players: Player[] = [...roster];
+  es?.games.forEach((g) => g.picks.forEach((p) => {
+    const pl = S.players.find((x) => x.id === p.pid);
+    if (pl && !players.some((x) => x.id === pl.id)) players.push(pl);
+  }));
+  const [date, setDate] = useState(es?.date || new Date().toISOString().slice(0, 10));
+  const [opp, setOpp] = useState(es?.opp || "");
+  const [comp, setComp] = useState(es?.comp || "");
+  const [phase, setPhase] = useState(es?.phase || "");
+  const [fmt, setFmt] = useState(String(es ? fmtOf(es) : tournoi ? 1 : 3));
+  const [patch, setPatch] = useState(es?.patch || es?.games.find((g) => g.patch)?.patch || "");
+  const [side, setSide] = useState<Side>(es?.side || "Blue");
+  const [notes, setNotes] = useState(es?.notes || "");
+  const fromGame = (g?: Game, idx = 0): FG => {
+    const rows: FG["rows"] = {};
+    const keep: FG["keep"] = {};
+    players.forEach((pl) => {
+      const j = g ? g.picks.findIndex((x) => x.pid === pl.id) : -1;
+      rows[pl.id] = { p: toPF(j >= 0 ? g!.picks[j] : undefined), e: toPF(j >= 0 ? (g!.epicks || [])[j] : undefined) };
+      if (j >= 0) { keep[pl.id] = g!.picks[j]; keep["e:" + pl.id] = (g!.epicks || [])[j]; }
+    });
+    const s0 = es?.side || side;
+    return {
+      key: gameKey++, win: g ? g.win : true, side: g?.side || (idx % 2 ? (s0 === "Blue" ? "Red" : "Blue") : s0),
+      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events,
+    };
+  };
+  const [games, setGames] = useState<FG[]>(() => (es ? es.games.map((g, i) => fromGame(g, i)) : [fromGame(undefined, 0)]));
+  const [busy, setBusy] = useState(false);
+  const opps = [...new Set(coll.map((s) => s.opp))];
+  const comps = [...new Set(S.tournois.map((s) => s.comp).filter(Boolean))];
+  const phases = [...new Set(S.tournois.map((s) => s.phase).filter(Boolean))];
+
+  const upd = (i: number, f: (g: FG) => FG) => setGames((gs) => gs.map((g, k) => (k === i ? f(g) : g)));
+  const setCell = (i: number, pid: string, who: "p" | "e", field: keyof PF, v: string) =>
+    upd(i, (g) => ({ ...g, rows: { ...g.rows, [pid]: { ...g.rows[pid], [who]: { ...g.rows[pid][who], [field]: v } } } }));
+  const mv = (i: number, d: number) => setGames((gs) => {
+    const j = i + d;
+    if (j < 0 || j >= gs.length) return gs;
+    const n = [...gs]; [n[i], n[j]] = [n[j], n[i]]; return n;
+  });
+
+  const save = async () => {
+    if (!opp.trim()) { alert("Indique l’adversaire."); return; }
+    const num = (v: string) => +v || 0;
+    const nv = (v: string) => (v.trim() === "" ? null : +v);
+    const toPick = (pid: string, f: PF, extra?: Pick): Pick => ({
+      pid, champ: f.champ.trim() ? canonChamp(f.champ) : "", k: num(f.k), d: num(f.d), a: num(f.a), cs: num(f.cs), g: num(f.g),
+      gd15: nv(f.gd15), gd25: nv(f.gd25), sk: nv(f.sk), sd: nv(f.sd), dmg: nv(f.dmg),
+      vs: nv(f.vs), wp: nv(f.wp), wk: nv(f.wk), cw: nv(f.cw),
+      ...(extra?.items ? { items: extra.items } : {}), ...(extra?.build ? { build: extra.build } : {}),
+    });
+    const isEmpty = (f: PF) => !f.champ.trim() && ["k", "d", "a", "cs", "g"].every((k) => !+f[k as keyof PF]);
+    const out: Game[] = games.map((g) => {
+      const picks: Pick[] = [], epicks: Pick[] = [];
+      players.forEach((pl) => {
+        const r = g.rows[pl.id];
+        if (!r || (isEmpty(r.p) && isEmpty(r.e))) return;
+        picks.push(toPick(pl.id, r.p, g.keep[pl.id]));
+        const e = toPick(pl.id, r.e);
+        const ek = g.keep["e:" + pl.id];
+        epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs, ...(ek?.items ? { items: ek.items } : {}) });
+      });
+      return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [] };
+    });
+    const s: Series = {
+      id: es?.id || "", kind: tournoi ? "tournoi" : "scrim", date, opp: opp.trim(), fmt: +fmt, patch: patch.trim(), side,
+      notes: notes.trim(), comp: tournoi ? comp.trim() : "", phase: tournoi ? phase.trim() : "", games: out,
+    };
+    setBusy(true);
+    try {
+      await saveSeries(s);
+      toast(tournoi ? "Match enregistré." : "Scrim enregistré.");
+      nav(tournoi ? "tournois" : "scrims");
+      onDone();
+    } catch { /* message déjà affiché */ } finally { setBusy(false); }
+  };
+
+  const del = async () => {
+    if (!es || !confirm(tournoi ? "Supprimer ce match ?" : "Supprimer ce scrim ?")) return;
+    try {
+      await api("DELETE", `/api/series/${encodeURIComponent(es.id)}`);
+      await reload();
+      toast("Supprimé.");
+      onDone();
+    } catch (e) { toast((e as Error).message, "err"); }
+  };
+
+  const numIn = (i: number, pid: string, who: "p" | "e", f: keyof PF, cls = "n", extra: Partial<React.InputHTMLAttributes<HTMLInputElement>> = {}) => (
+    <td><input className={cls} type="number" value={games[i].rows[pid][who][f]} onChange={(e) => setCell(i, pid, who, f, e.target.value)} {...extra} /></td>
+  );
+
+  return (
+    <>
+      {es && <p className="mut" style={{ marginTop: 0 }}>Modification {tournoi ? "du match" : "du scrim"} contre <b>{es.opp}</b> du {es.date.split("-").reverse().join("/")}.</p>}
+      <div className="row">
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <input list="opps" placeholder="Adversaire" value={opp} onChange={(e) => setOpp(e.target.value)} />
+        <datalist id="opps">{opps.map((o) => <option key={o} value={o} />)}</datalist>
+        {tournoi && <>
+          <input list="comps" placeholder="Tournoi / ligue (ex. Division 2)" value={comp} onChange={(e) => setComp(e.target.value)} />
+          <datalist id="comps">{comps.map((o) => <option key={o} value={o} />)}</datalist>
+          <input list="phases" placeholder="Phase (ex. Journée 3, Quart de finale)" value={phase} onChange={(e) => setPhase(e.target.value)} />
+          <datalist id="phases">{phases.map((o) => <option key={o} value={o} />)}</datalist>
+        </>}
+        <select value={fmt} onChange={(e) => setFmt(e.target.value)}>
+          {tournoi && <option value="1">BO1</option>}<option value="3">BO3</option><option value="5">BO5</option>
+        </select>
+        <input placeholder="Patch (ex. 15.24)" autoComplete="off" style={{ width: 150 }} title="Patch du BO : appliqué à toutes les games" value={patch} onChange={(e) => setPatch(e.target.value)} />
+        <select value={side} onChange={(e) => setSide(e.target.value as Side)}>
+          <option value="Blue">Blue side (game 1)</option><option value="Red">Red side (game 1)</option>
+        </select>
+      </div>
+      {games.map((g, i) => (
+        <div className="game" key={g.key}>
+          <div className="row">
+            <b className="gn">Game {i + 1}</b>
+            <button type="button" title="Monter" onClick={() => mv(i, -1)}>↑</button>
+            <button type="button" title="Descendre" onClick={() => mv(i, 1)}>↓</button>
+            <select value={g.win ? "1" : "0"} onChange={(e) => upd(i, (x) => ({ ...x, win: e.target.value === "1" }))}><option value="1">Victoire</option><option value="0">Défaite</option></select>
+            <select value={g.side} onChange={(e) => upd(i, (x) => ({ ...x, side: e.target.value as Side }))}><option value="Blue">Blue side</option><option value="Red">Red side</option></select>
+            <input placeholder="Durée (ex. 32:15)" style={{ width: 150 }} value={g.dur} onChange={(e) => upd(i, (x) => ({ ...x, dur: e.target.value }))} />
+            {g.lcuGameId ? <span className="fmt" title="Partie importée depuis le client">Import #{g.lcuGameId}</span> : null}
+            <button type="button" className="del" onClick={() => { if (games.length < 2) { alert("Garde au moins une game."); return; } setGames(games.filter((_, k) => k !== i)); }}>Supprimer cette game</button>
+          </div>
+          <div className="scroll">
+            <table className="pk">
+              <tbody>
+                <tr><th>Notre équipe</th><th>Champion</th><th>K</th><th>D</th><th>A</th><th>CS</th><th>Or</th><th>GD@15</th><th>GD@25</th><th>Solo K</th><th>Solo D</th><th>Dégâts</th><th>Vision</th><th>Wards</th><th>W. détr.</th><th>Pinks</th><th className="vs" /><th>Champion adverse</th><th>K</th><th>D</th><th>A</th><th>CS</th><th>Or</th><th>Vision</th></tr>
+                {players.map((pl) => (
+                  <tr key={pl.id}>
+                    <td>{pl.name} <span className="mut"><RoleIcon role={pl.role} /></span></td>
+                    <td><ChampInput value={g.rows[pl.id].p.champ} onChange={(v) => setCell(i, pl.id, "p", "champ", v)} /></td>
+                    {numIn(i, pl.id, "p", "k", "n", { min: 0 })}{numIn(i, pl.id, "p", "d", "n", { min: 0 })}{numIn(i, pl.id, "p", "a", "n", { min: 0 })}
+                    {numIn(i, pl.id, "p", "cs", "n cs", { min: 0, title: "CS" })}{numIn(i, pl.id, "p", "g", "n g", { min: 0, step: 100, title: "Gold total" })}
+                    {numIn(i, pl.id, "p", "gd15", "n x gd", { step: 50, placeholder: "±", title: "Gold diff à 15 min (laisser vide si inconnu)" })}
+                    {numIn(i, pl.id, "p", "gd25", "n x gd", { step: 50, placeholder: "±", title: "Gold diff à 25 min (laisser vide si inconnu)" })}
+                    {numIn(i, pl.id, "p", "sk", "n x", { min: 0, placeholder: "–", title: "Solo kills" })}
+                    {numIn(i, pl.id, "p", "sd", "n x", { min: 0, placeholder: "–", title: "Solo deaths" })}
+                    {numIn(i, pl.id, "p", "dmg", "n g x", { min: 0, step: 100, placeholder: "–", title: "Dégâts aux champions" })}
+                    {numIn(i, pl.id, "p", "vs", "n x", { min: 0, placeholder: "–", title: "Score de vision" })}
+                    {numIn(i, pl.id, "p", "wp", "n x", { min: 0, placeholder: "–", title: "Wards posées" })}
+                    {numIn(i, pl.id, "p", "wk", "n x", { min: 0, placeholder: "–", title: "Wards détruites" })}
+                    {numIn(i, pl.id, "p", "cw", "n x", { min: 0, placeholder: "–", title: "Pinks (balises de contrôle) achetées" })}
+                    <td className="vs">VS</td>
+                    <td><ChampInput value={g.rows[pl.id].e.champ} onChange={(v) => setCell(i, pl.id, "e", "champ", v)} /></td>
+                    {numIn(i, pl.id, "e", "k", "n", { min: 0 })}{numIn(i, pl.id, "e", "d", "n", { min: 0 })}{numIn(i, pl.id, "e", "a", "n", { min: 0 })}
+                    {numIn(i, pl.id, "e", "cs", "n cs", { min: 0, title: "CS" })}{numIn(i, pl.id, "e", "g", "n g", { min: 0, step: 100, title: "Gold total" })}
+                    {numIn(i, pl.id, "e", "vs", "n x", { min: 0, placeholder: "–", title: "Score de vision adverse" })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <ChampInput multi className="bo" value={g.bo} onChange={(v) => upd(i, (x) => ({ ...x, bo: v }))} placeholder="Nos bans (séparés par des virgules)" style={{ flex: 1, minWidth: 220 }} />
+            <ChampInput multi className="bt" value={g.bt} onChange={(v) => upd(i, (x) => ({ ...x, bt: v }))} placeholder="Bans adverses" style={{ flex: 1, minWidth: 220 }} />
+          </div>
+        </div>
+      ))}
+      <div className="row"><button onClick={() => setGames([...games, fromGame(undefined, games.length)])}>+ Ajouter une game</button></div>
+      <div className="row"><input placeholder="Notes (optionnel)" style={{ flex: 1 }} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+      <div className="sbar">
+        <button className="pri wide" disabled={busy} onClick={save}>{es ? "Enregistrer les modifications" : tournoi ? "Enregistrer le match" : "Enregistrer le scrim"}</button>
+        {es && <button className="del" onClick={del}>{tournoi ? "Supprimer ce match" : "Supprimer ce scrim"}</button>}
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ disponibilités
+function DisposForm() {
+  const { S, roster, me, can, patchState, toast } = useApp();
+  const mine = roster.find((p) => p.id === me.playerId);
+  const [curP, setCurP] = useState(mine?.id || roster[0]?.id || "");
+  const editable = can("coach") || curP === me.playerId;
+  const a = S.avail[curP] || {};
+  const cyc = async (di: number, si: number) => {
+    const k = `${di}-${si}`;
+    const v = ((a[k] || 0) + 1) % 4;
+    patchState((s) => ({ ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: v } } }));
+    try { await api("PUT", "/api/avail", { playerId: curP, slot: k, status: v }); }
+    catch (e) {
+      toast((e as Error).message, "err");
+      patchState((s) => ({ ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: a[k] || 0 } } }));
+    }
+  };
+  if (!roster.length) return <p className="mut">Aucun joueur dans l’équipe.</p>;
+  return (
+    <>
+      <div className="row">
+        <b>Joueur</b>
+        <select value={curP} onChange={(e) => setCurP(e.target.value)}>
+          {roster.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role}){p.id === me.playerId ? " — moi" : ""}</option>)}
+        </select>
+      </div>
+      {!me.playerId && !can("coach") && <p className="mut">Ton compte n’est lié à aucun joueur : demande à un admin de le faire pour modifier tes dispos.</p>}
+      <p className="mut">{editable ? "Clique sur un créneau : ✓ dispo, ~ peut-être, ✗ indispo, puis vide." : "Lecture seule : tu ne peux modifier que tes propres disponibilités."}</p>
+      <div className="scroll">
+        <table>
+          <tbody>
+            <tr><th />{DAYS.map((d) => <th key={d} className="c">{d}</th>)}</tr>
+            {SLOTS.map((s, si) => (
+              <tr key={s}>
+                <th>{s}</th>
+                {DAYS.map((d, di) => {
+                  const v = a[`${di}-${si}`] || 0;
+                  return <td key={d}><button className={`cell s${v}`} disabled={!editable} onClick={() => cyc(di, si)}>{ST[v]}</button></td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ équipe (coach)
+function TeamForm() {
+  const { S, reload, toast } = useApp();
+  const [name, setName] = useState(S.team);
+  const [pls, setPls] = useState(S.players.filter((p) => p.active).map((p) => ({ ...p })));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setName(S.team); }, [S.team]);
+  const set = (i: number, k: "name" | "role" | "riotId", v: string) => setPls(pls.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api("PUT", "/api/team", { name, players: pls.map((p) => ({ id: p.id || undefined, name: p.name, role: p.role, riotId: p.riotId, active: true })) });
+      await reload();
+      toast("Équipe enregistrée.");
+    } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <div className="row"><b>Nom de l’équipe</b><input value={name} onChange={(e) => setName(e.target.value)} /></div>
+      <h2>Joueurs</h2>
+      <p className="mut">Le Riot ID (ex. <code>Pseudo#EUW</code>) sert à reconnaître automatiquement chaque joueur lors de l’import des parties.</p>
+      {pls.map((p, i) => (
+        <div className="row" key={p.id || i}>
+          <input value={p.name} placeholder="Pseudo" onChange={(e) => set(i, "name", e.target.value)} />
+          <select value={p.role} onChange={(e) => set(i, "role", e.target.value)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
+          <input value={p.riotId} placeholder="Riot ID (Nom#TAG)" onChange={(e) => set(i, "riotId", e.target.value)} />
+          <button className="del" title="Retirer de l’équipe (l’historique est conservé)" onClick={() => {
+            if (pls.length < 2) { alert("Garde au moins un joueur."); return; }
+            if (confirm(`Retirer ${p.name} de l’équipe ? Son historique reste dans les stats.`)) setPls(pls.filter((_, j) => j !== i));
+          }}>Retirer</button>
+        </div>
+      ))}
+      <div className="row"><button onClick={() => setPls([...pls, { id: "", name: "Nouveau joueur", role: "Top", riotId: "", active: true }])}>+ Ajouter un joueur</button></div>
+      <div className="sbar"><button className="pri wide" disabled={busy} onClick={save}>Enregistrer l’équipe</button></div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ compte
+function AccountForm() {
+  const { me, logout, toast } = useApp();
+  const [cur, setCur] = useState("");
+  const [nx, setNx] = useState("");
+  const change = async () => {
+    try {
+      await api("PUT", "/api/me/password", { current: cur, next: nx });
+      setCur(""); setNx("");
+      toast("Mot de passe modifié.");
+    } catch (e) { toast((e as Error).message, "err"); }
+  };
+  return (
+    <>
+      <p>Connecté en tant que <b>{me.name}</b> ({me.email}).</p>
+      <h2>Changer de mot de passe</h2>
+      <div className="row">
+        <input type="password" placeholder="Mot de passe actuel" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        <input type="password" placeholder="Nouveau (8 caractères min.)" autoComplete="new-password" value={nx} onChange={(e) => setNx(e.target.value)} />
+        <button className="pri" disabled={!cur || nx.length < 8} onClick={change}>Modifier</button>
+      </div>
+      <h2>Session</h2>
+      <button className="del" onClick={logout}>Se déconnecter</button>
+    </>
+  );
+}
