@@ -37,6 +37,7 @@ function SeriesItem({ s, open, onToggle, tournoi }: { s: Series; open: boolean; 
         <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "W" : "L"}</i>)}</span>
         {can("coach") && <button onClick={(e) => { e.preventDefault(); openDr(tournoi ? "tournoi" : "scrim", s.id); }}>Modifier</button>}
       </summary>
+      {s.goal ? <p className="sgoal"><b>Objectif</b>{s.goal}</p> : null}
       {s.notes ? <p className="mut">{s.notes}</p> : null}
       <div className="lz">{(open || seen) && <Boards s={s} />}</div>
     </details>

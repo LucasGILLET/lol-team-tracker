@@ -66,6 +66,9 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
   const [patch, setPatch] = useState(es?.patch || es?.games.find((g) => g.patch)?.patch || "");
   const [side, setSide] = useState<Side>(es?.side || "Blue");
   const [notes, setNotes] = useState(es?.notes || "");
+  const [goal, setGoal] = useState(es?.goal || "");
+  // Objectif repris du créneau planifié (même jour, même adversaire) si on ne l'a pas saisi.
+  const plannedGoal = S.planned.find((p) => p.date === date && p.opp.trim().toLowerCase() === opp.trim().toLowerCase())?.goal || "";
   const fromGame = (g?: Game, idx = 0): FG => {
     const rows: FG["rows"] = {};
     const keep: FG["keep"] = {};
@@ -104,6 +107,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
       gd15: nv(f.gd15), gd25: nv(f.gd25), sk: nv(f.sk), sd: nv(f.sd), dmg: nv(f.dmg),
       vs: nv(f.vs), wp: nv(f.wp), wk: nv(f.wk), cw: nv(f.cw),
       ...(extra?.items ? { items: extra.items } : {}), ...(extra?.build ? { build: extra.build } : {}),
+      ...(extra?.sp ? { sp: extra.sp } : {}), ...(extra?.rq != null ? { rq: extra.rq } : {}),
     });
     const isEmpty = (f: PF) => !f.champ.trim() && ["k", "d", "a", "cs", "g"].every((k) => !+f[k as keyof PF]);
     const out: Game[] = games.map((g) => {
@@ -114,13 +118,14 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         picks.push(toPick(pl.id, r.p, g.keep[pl.id]));
         const e = toPick(pl.id, r.e);
         const ek = g.keep["e:" + pl.id];
-        epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs, ...(ek?.items ? { items: ek.items } : {}) });
+        epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs, ...(ek?.items ? { items: ek.items } : {}),
+          ...(ek?.sp ? { sp: ek.sp } : {}), ...(ek?.rq != null ? { rq: ek.rq } : {}) });
       });
       return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [] };
     });
     const s: Series = {
       id: es?.id || "", kind: tournoi ? "tournoi" : "scrim", date, opp: opp.trim(), fmt: +fmt, patch: patch.trim(), side,
-      notes: notes.trim(), comp: tournoi ? comp.trim() : "", phase: tournoi ? phase.trim() : "", games: out,
+      notes: notes.trim(), comp: tournoi ? comp.trim() : "", phase: tournoi ? phase.trim() : "", goal: (goal.trim() || plannedGoal).slice(0, 300), games: out,
     };
     setBusy(true);
     try {
@@ -214,6 +219,10 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         </div>
       ))}
       <div className="row"><button onClick={() => setGames([...games, fromGame(undefined, games.length)])}>+ Ajouter une game</button></div>
+      <div className="row">
+        <input placeholder={plannedGoal ? `Objectif : ${plannedGoal} (repris du planning)` : "Objectif du scrim (ex. strong side top)"} style={{ flex: 1 }} maxLength={300}
+          value={goal} onChange={(e) => setGoal(e.target.value)} />
+      </div>
       <div className="row"><input placeholder="Notes (optionnel)" style={{ flex: 1 }} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
       <div className="sbar">
         <button className="pri wide" disabled={busy} onClick={save}>{es ? "Enregistrer les modifications" : tournoi ? "Enregistrer le match" : "Enregistrer le scrim"}</button>
@@ -228,7 +237,7 @@ function PlanForm({ editId }: { editId: string | null }) {
   const { S, reload, toast } = useApp();
   const existing = editId && !editId.startsWith("new:") ? S.planned.find((p) => p.id === editId) : undefined;
   const presetKind = editId?.startsWith("new:") ? (editId.slice(4) as Planned["kind"]) : "scrim";
-  const blank = (): Planned => ({ id: "", kind: presetKind, date: isoD(new Date()), time: "20:00", opp: "", opgg: "", fmt: presetKind === "tournoi" ? 1 : 3, comp: "", phase: "", notes: "" });
+  const blank = (): Planned => ({ id: "", kind: presetKind, date: isoD(new Date()), time: "20:00", opp: "", opgg: "", fmt: presetKind === "tournoi" ? 1 : 3, comp: "", phase: "", notes: "", goal: "" });
   const [f, setF] = useState<Planned>(existing ? { ...existing } : blank());
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Planned>(k: K, v: Planned[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -284,6 +293,7 @@ function PlanForm({ editId }: { editId: string | null }) {
           <input placeholder="Phase (ex. Journée 3)" value={f.phase} onChange={(e) => set("phase", e.target.value)} />
         </div>
       )}
+      <div className="row"><input placeholder="Objectif du scrim (ex. strong side top, jouer autour des drakes…)" value={f.goal} onChange={(e) => set("goal", e.target.value)} style={{ flex: 1 }} maxLength={300} /></div>
       <div className="row"><input placeholder="Notes (ex. side imposé, contact Discord…)" value={f.notes} onChange={(e) => set("notes", e.target.value)} style={{ flex: 1 }} /></div>
       <div className="row">
         <button className="pri" disabled={busy} onClick={save}>{f.id ? "Enregistrer les modifications" : f.kind === "tournoi" ? "Planifier le match" : "Planifier le scrim"}</button>
@@ -299,6 +309,7 @@ function PlanForm({ editId }: { editId: string | null }) {
               <div className="plan-n">
                 <b>{p.opp}</b>
                 <span className="mut">{[p.kind === "tournoi" ? "Match" : "Scrim", "BO" + p.fmt, p.comp, p.phase].filter(Boolean).join(" · ")}{p.notes ? ` · ${p.notes}` : ""}</span>
+                {p.goal && <span className="plan-goal">Objectif : {p.goal}</span>}
               </div>
               {p.opgg && <a className="plan-og" href={p.opgg} target="_blank" rel="noopener noreferrer">op.gg ↗</a>}
               <button onClick={() => setF({ ...p })}>Modifier</button>

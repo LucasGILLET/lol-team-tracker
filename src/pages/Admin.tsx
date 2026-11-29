@@ -46,6 +46,16 @@ export function Admin() {
     try { await api("DELETE", `/api/invites/${t}`); if (fresh === t) setFresh(null); await load(); }
     catch (e) { toast((e as Error).message, "err"); }
   };
+  const [resetLink, setResetLink] = useState<{ name: string; url: string } | null>(null);
+  const resetPw = async (m: MemberRow) => {
+    if (!confirm(`Créer un lien de réinitialisation du mot de passe pour ${m.name} ? Son mot de passe actuel restera valable jusqu’à ce qu’il utilise le lien.`)) return;
+    try {
+      const r = await api<{ token: string }>("POST", `/api/members/${m.id}/reset`);
+      const url = `${location.origin}/?reset=${r.token}`;
+      setResetLink({ name: m.name, url });
+      try { await navigator.clipboard.writeText(url); toast("Lien de réinitialisation copié."); } catch { /* copie manuelle */ }
+    } catch (e) { toast((e as Error).message, "err"); }
+  };
   const pname = (id: string | null) => S.players.find((p) => p.id === id)?.name || "—";
   const copy = async (t: string) => {
     try { await navigator.clipboard.writeText(link(t)); toast("Lien copié."); } catch { prompt("Copie ce lien :", link(t)); }
@@ -106,12 +116,26 @@ export function Admin() {
                       {S.players.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? "" : " (ancien)"}</option>)}
                     </select>
                   </td>
-                  <td>{m.id !== me.id && <button className="del" onClick={() => remove(m)}>Supprimer</button>}</td>
+                  <td className="mact">
+                    <button onClick={() => resetPw(m)} title="Créer un lien pour choisir un nouveau mot de passe">Réinitialiser le mot de passe</button>
+                    {m.id !== me.id && <button className="del" onClick={() => remove(m)}>Supprimer</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {resetLink && (
+          <div className="refill">
+            <div>
+              <b>Lien de réinitialisation pour {resetLink.name}</b>
+              <span className="mut small">Valable 48 h, utilisable une seule fois. Envoie-le-lui en privé : il choisira un nouveau mot de passe et ses autres sessions seront déconnectées.</span>
+              <input readOnly value={resetLink.url} onFocus={(e) => e.target.select()} style={{ marginTop: 6 }} />
+            </div>
+            <button onClick={async () => { try { await navigator.clipboard.writeText(resetLink.url); toast("Lien copié."); } catch { prompt("Copie ce lien :", resetLink.url); } }}>Copier</button>
+            <button onClick={() => setResetLink(null)}>Fermer</button>
+          </div>
+        )}
         <p className="mut small">Joueur : consulte tout et modifie ses dispos · Coach : saisit et importe les scrims, gère le roster · Admin : gère les comptes.</p>
       </div>
     </>

@@ -67,21 +67,41 @@ try {
   if (c && c.m) items = c.m;
 } catch { /* pas de cache */ }
 
+// Sorts d'invocateur : identifiant numérique -> { id d'image, nom français }
+let spells: Record<number, { id: string; name: string }> = {};
+try {
+  const c = JSON.parse(localStorage.getItem("ddspells") || "null");
+  if (c && c.m) spells = c.m;
+} catch { /* pas de cache */ }
+
 export async function loadItems() {
   try {
     const c = JSON.parse(localStorage.getItem("dditems") || "null");
-    if (c && c.t && Date.now() - c.t < 864e5) return;
+    const s = JSON.parse(localStorage.getItem("ddspells") || "null");
+    if (c && c.t && Date.now() - c.t < 864e5 && s && s.m) return;
   } catch { /* ignore */ }
   try {
     const v = st.v || (await (await fetch("https://ddragon.leagueoflegends.com/api/versions.json")).json())[0];
-    const j = await (await fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/fr_FR/item.json`)).json();
+    const [j, sj] = await Promise.all([
+      fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/fr_FR/item.json`).then((r) => r.json()),
+      fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/fr_FR/summoner.json`).then((r) => r.json()),
+    ]);
     const m: Record<number, string> = {};
     Object.entries(j.data as Record<string, { name: string }>).forEach(([id, x]) => { m[+id] = x.name; });
+    const sm: Record<number, { id: string; name: string }> = {};
+    Object.values(sj.data as Record<string, { id: string; key: string; name: string }>).forEach((x) => { sm[+x.key] = { id: x.id, name: x.name }; });
     items = m;
-    try { localStorage.setItem("dditems", JSON.stringify({ m, t: Date.now() })); } catch { /* ignore */ }
+    spells = sm;
+    try {
+      localStorage.setItem("dditems", JSON.stringify({ m, t: Date.now() }));
+      localStorage.setItem("ddspells", JSON.stringify({ m: sm }));
+    } catch { /* ignore */ }
     itemSubs.forEach((f) => f());
   } catch { /* noms indisponibles : les icônes restent affichées */ }
 }
+export const useSpells = () =>
+  useSyncExternalStore((f) => { itemSubs.add(f); return () => { itemSubs.delete(f); }; }, () => spells);
+export const spellIcon = (imgId: string) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/spell/${imgId}.png`;
 export const useItemNames = () =>
   useSyncExternalStore((f) => { itemSubs.add(f); return () => { itemSubs.delete(f); }; }, () => items);
 export const itemIcon = (id: number) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/item/${id}.png`;

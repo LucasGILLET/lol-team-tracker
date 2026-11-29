@@ -94,16 +94,30 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 /* Build de fin de game : sa propre ligne sous le nom et le KDA, le portrait couvre les deux lignes */
 .hf.wb { row-gap: 8px; padding: 10px 14px; column-gap: 16px; }
 .hf.wb .pt { grid-row: 1 / 3; align-self: center; width: 84px; height: 62px; }
-.hf.wb .its { grid-row: 2; grid-column: 2 / 4; display: flex; gap: 5px; }
+.hf.wb .its {
+  grid-row: 2; grid-column: 2 / 4; justify-self: start; display: flex; gap: 4px; padding: 4px;
+  background: rgba(8,11,18,.55); border: 1px solid rgba(255,255,255,.08); border-radius: 9px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
+}
 @media (min-width: 761px) { .mu { gap: 12px; } .hf .kd { min-width: 120px; } }
-.hf.wb.r .its { grid-column: 1 / 3; justify-content: flex-end; }
+.hf.wb.r .its { grid-column: 1 / 3; justify-self: end; }
 .itm { width: 26px; height: 26px; border-radius: 6px; background: var(--bg); box-shadow: 0 0 0 1px rgba(255,255,255,.08); flex: none; }
 .itm.tk { border-radius: 50%; margin-left: 4px; }
 .hf.r .itm.tk { margin-left: 0; margin-right: 4px; order: -1; }
+/* Sorts d'invocateur et quête de rôle, séparés des items par un filet */
+.its-g { display: inline-flex; gap: 3px; align-items: center; }
+.its-g.sps { padding-right: 6px; margin-right: 3px; border-right: 1px solid rgba(255,255,255,.1); }
+.hf.r .its-g.sps { order: 9; padding-right: 0; margin-right: 0; padding-left: 6px; margin-left: 3px; border-right: 0; border-left: 1px solid rgba(255,255,255,.1); }
+.itm.sp { border-radius: 5px; }
+.its-g.rq { padding-left: 6px; margin-left: 3px; border-left: 1px solid rgba(255,255,255,.1); }
+.hf.r .its-g.rq { order: -2; padding-left: 0; margin-left: 0; padding-right: 6px; margin-right: 3px; border-left: 0; border-right: 1px solid rgba(255,255,255,.1); }
+.its-g.rq.ok .itm { box-shadow: 0 0 0 1.5px #f5c542; }
+.its-g.rq.wip .itm { opacity: .55; filter: grayscale(.6); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
 @media (max-width: 760px) {
   .itm { width: 17px; height: 17px; }
   .hf.wb .its { grid-column: 1 / -1; gap: 2px; flex-wrap: wrap; }
-  .hf.wb.r .its { grid-column: 1 / -1; }
+  .hf.wb.r .its { grid-column: 1 / -1; justify-self: center; }
+  .hf.wb .its { justify-self: center; padding: 3px; }
   .hf.wb .pt { grid-row: auto; width: 48px; height: 38px; }
   .hf.wb { padding: 6px; column-gap: 8px; }
 }
@@ -143,6 +157,30 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .pz-ev .pz-ed { padding: 1px 7px; font-size: 12px; line-height: 1.4; background: transparent; border-color: transparent; color: var(--mut); }
 .pz-ev .pz-ed:hover { color: var(--fg); border-color: var(--bd); }
 .pz-ev .W { color: var(--ok); font-weight: 700; } .pz-ev .L { color: var(--ko); font-weight: 700; }
+
+/* Bandeau d'équipe : 2 encadrés (Scrims, Tournois) depuis le retrait du KDA équipe */
+.h2-ks { grid-template-columns: repeat(2, minmax(118px, 1fr)); flex: .9; }
+@media (max-width: 760px) { .h2-ks { grid-template-columns: repeat(2, 1fr); } }
+
+/* En-tête du planning : « Jour » aligné sur la colonne des jours */
+.pz-hd span:first-child { text-align: left; }
+
+/* Noms de joueurs cliquables (bandeau d'équipe, légende du planning) */
+button.plb { border: 0; cursor: pointer; transition: background-color .15s; }
+button.plb:hover { background: rgba(79,131,255,.22); }
+.pz-lgp { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; background: none; border: 1px solid transparent; color: var(--mut); font-size: 12.5px; }
+.pz-lgp:hover { color: var(--fg); border-color: var(--bd); }
+.pz-lgp .rico { width: 14px; height: 14px; color: currentColor; }
+
+/* Admin : actions sur un membre */
+td.mact { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Objectif du scrim */
+.pz-c .pz-goal { margin-top: 6px; color: var(--fg) !important; white-space: normal !important; }
+.pz-ev .pz-gl { color: var(--fg) !important; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-goal { color: var(--fg); font-size: 13px; }
+.sgoal { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: rgba(245,197,66,.08); border: 1px solid rgba(245,197,66,.3); }
+.sgoal b { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #f5c542; }
 
 /* Liste « À venir » (panneau Planifier) */
 .plan-list { display: grid; gap: 8px; }

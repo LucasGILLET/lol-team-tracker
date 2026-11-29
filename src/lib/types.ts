@@ -27,6 +27,10 @@ export interface Pick {
   wp?: number | null;
   wk?: number | null;
   cw?: number | null;
+  /** Sorts d'invocateur (identifiants numériques Riot). */
+  sp?: number[];
+  /** Emplacement de la quête de rôle (item « Quête… » en cours ou « Récompense… » obtenue). */
+  rq?: number | null;
   items?: number[];
   build?: { t: number; id: number }[];
 }
@@ -63,6 +67,8 @@ export interface Series {
   notes: string;
   comp: string;
   phase: string;
+  /** Objectif d'entraînement du scrim (ex. « strong side top »). */
+  goal?: string;
   games: Game[];
 }
 
@@ -78,6 +84,8 @@ export interface Planned {
   comp: string;
   phase: string;
   notes: string;
+  /** Objectif d'entraînement (ex. « strong side top »). */
+  goal: string;
 }
 
 export interface TeamState {

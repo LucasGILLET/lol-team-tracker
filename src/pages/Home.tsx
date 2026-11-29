@@ -17,21 +17,17 @@ function Kt({ c, l, v, sm }: { c: string; l: string; v: string; sm: string }) {
 }
 
 export function Home() {
-  const { S, roster } = useApp();
+  const { S, roster, nav } = useApp();
   const G = [...S.scrims].sort(byDate).flatMap((s) => s.games.map((g) => ({ ...g, s })));
   const w = G.filter((g) => g.win).length;
-  let k = 0, d = 0, a = 0;
   const agg: Record<string, { n: number; w: number }> = {};
   G.forEach((g) => g.picks.forEach((p) => {
-    k += p.k; d += p.d; a += p.a;
     if (p.champ) { const c = (agg[p.champ] ||= { n: 0, w: 0 }); c.n++; if (g.win) c.w++; }
   }));
   const sw = S.scrims.filter((s) => res(s).win).length;
-  const kda = G.length ? ((k + a) / Math.max(1, d)).toFixed(2) : "—";
   const top = Object.entries(agg).sort((x, y) => y[1].n - x[1].n).slice(0, 6);
   const latest = [...S.scrims].sort((x, y) => byDate(y, x))[0];
   const tw = S.tournois.filter((x) => res(x).win).length;
-  const np = G.reduce((t, g) => t + g.picks.length, 0);
   const wrG = G.length ? Math.round((100 * w) / G.length) : null;
   const C = 2 * Math.PI * 40;
   const mc = top[0];
@@ -46,7 +42,13 @@ export function Home() {
           <div className="h2-crest" aria-hidden="true">{ini}</div>
           <div className="h2-tx">
             <h1>{S.team}</h1>
-            <div className="h2-ro">{roster.map((p) => <span key={p.id} className="pp-role" title={p.name}><RoleIcon role={p.role} />{p.name}</span>)}</div>
+            <div className="h2-ro">
+              {roster.map((p) => (
+                <button key={p.id} className="pp-role plb" title={`Voir les stats de ${p.name}`} onClick={() => { nav("stats", p.id); window.scrollTo(0, 0); }}>
+                  <RoleIcon role={p.role} />{p.name}
+                </button>
+              ))}
+            </div>
             <div className="h2-fm">
               <small>Forme récente</small>
               <div className="form">
@@ -70,7 +72,6 @@ export function Home() {
         <div className="h2-ks">
           <Kt c="var(--ac)" l="Scrims" v={`${sw}–${S.scrims.length - sw}`} sm={S.scrims.length ? plural(S.scrims.length, "scrim") + " joué" + (S.scrims.length > 1 ? "s" : "") : "Aucun scrim"} />
           <Kt c="var(--may)" l="Tournois" v={S.tournois.length ? `${tw}–${S.tournois.length - tw}` : "—"} sm={S.tournois.length ? plural(S.tournois.length, "match") : "Aucun match"} />
-          <Kt c="#a78bfa" l="KDA équipe" v={kda} sm={np ? `moy. ${(k / np).toFixed(1)} / ${(d / np).toFixed(1)} / ${(a / np).toFixed(1)}` : "Aucune game"} />
         </div>
       </section>
       <section className="pz"><Poster /></section>
@@ -79,18 +80,6 @@ export function Home() {
       ) : (
         <><div style={{ height: 16 }} /><EmptyScrims /></>
       )}
-      <div>
-        <h2>Champions les plus joués</h2>
-        <div className="ccg">
-          {top.length ? top.map(([c, v]) => (
-            <div className="cc" key={c}>
-              <Badge c={c} />
-              <div><b>{c}</b><span>{plural(v.n, "game")}</span></div>
-              <div><b>{pct(v.w, v.n)}</b><div className="bar"><i style={{ width: `${v.n ? (100 * v.w) / v.n : 0}%` }} /></div></div>
-            </div>
-          )) : <div className="pn mut">Pas encore de champions saisis.</div>}
-        </div>
-      </div>
     </>
   );
 }
@@ -152,6 +141,7 @@ function Poster() {
     <div className="pz-c" style={style(col)}>
       <span>{lbl}</span><b>vs {e.opp}</b><small>{sub}</small>
       <em>{rel(e.date)} · {fd(e.date)}{e.time ? ` · ${e.time.replace(":", "h")}` : ""}</em>
+      {e.goal && <small className="pz-goal">Objectif : {e.goal}</small>}
       {e.opgg && <a className="pz-og" href={e.opgg} target="_blank" rel="noopener noreferrer">op.gg de l’adversaire ↗</a>}
     </div>
   );
@@ -207,13 +197,14 @@ function Poster() {
                 const edit = () => openDr("planifier", p.id);
                 return (
                   <div key={p.id} className={`pz-ev pz-pl ${p.kind === "tournoi" ? "m" : "s"}`}
-                    title={[p.kind === "tournoi" ? "Match" : "Scrim", "BO" + p.fmt, p.comp, p.phase, p.notes].filter(Boolean).join(" · ")}>
+                    title={[p.kind === "tournoi" ? "Match" : "Scrim", "BO" + p.fmt, p.comp, p.phase, p.goal ? "Objectif : " + p.goal : "", p.notes].filter(Boolean).join(" · ")}>
                     <em>{p.kind === "tournoi" ? "MATCH" : "SCRIM"}</em>
                     {p.time && <span className="pz-h">{p.time.replace(":", "h")}</span>}
                     <b>{p.opp}</b>
                     {rr ? (
                       <button className={`pz-res ${rr.win ? "w" : rr.draw ? "" : "l"}`} title="Voir le résultat" onClick={() => go(p.kind === "tournoi" ? "tournois" : "scrims")}>{rr.w}–{rr.l}</button>
                     ) : <span>BO{p.fmt}</span>}
+                    {p.goal && <span className="pz-gl">🎯 {p.goal}</span>}
                     {p.opgg && <a className="pz-og" href={p.opgg} target="_blank" rel="noopener noreferrer" title="op.gg de l’équipe adverse">op.gg ↗</a>}
                     {can("coach") && <button className="pz-ed" title="Modifier" aria-label={`Modifier ${p.opp}`} onClick={edit}>✎</button>}
                   </div>
@@ -245,7 +236,11 @@ function Poster() {
         ))}
       </div>
       <div className="pz-lg">
-        {roster.map((p) => <span key={p.id}><RoleIcon role={p.role} />{p.name}</span>)}
+        {roster.map((p) => (
+          <button key={p.id} className="pz-lgp" title={`Voir les stats de ${p.name}`} onClick={() => { nav("stats", p.id); window.scrollTo(0, 0); }}>
+            <RoleIcon role={p.role} />{p.name}
+          </button>
+        ))}
         <span className="sep" />
         <span><i className="ok" />dispo</span><span><i className="may" />peut-être</span><span><i className="ko" />indispo</span><span><i className="unk" />non renseigné</span>
         <span style={{ color: "var(--may)" }}>★ meilleur créneau</span>

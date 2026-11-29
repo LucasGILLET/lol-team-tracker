@@ -30,8 +30,12 @@ function secret(): Uint8Array {
 export const hashPassword = (p: string) => bcrypt.hash(p, 10);
 export const checkPassword = (p: string, h: string) => bcrypt.compare(p, h);
 
-export async function sessionCookie(memberId: string, req: Request): Promise<string> {
-  const jwt = await new SignJWT({ sub: memberId })
+/**
+ * `sv` = version de session du membre : elle augmente à chaque changement de mot de passe,
+ * ce qui invalide toutes les sessions ouvertes avant.
+ */
+export async function sessionCookie(memberId: string, sv: number, req: Request): Promise<string> {
+  const jwt = await new SignJWT({ sub: memberId, sv })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
@@ -52,11 +56,13 @@ export async function currentMember(req: Request): Promise<Member | null> {
   try {
     const { payload } = await jwtVerify(m[1], secret());
     if (!payload.sub) return null;
-    const rows = await (await db()).query<Member>(
-      "select id, email, name, role, player_id from members where id = $1",
+    const rows = await (await db()).query<Member & { session_version: number }>(
+      "select id, email, name, role, player_id, session_version from members where id = $1",
       [payload.sub],
     );
-    return rows[0] || null;
+    const mem = rows[0];
+    if (!mem || (Number(payload.sv) || 0) !== mem.session_version) return null;
+    return { id: mem.id, email: mem.email, name: mem.name, role: mem.role, player_id: mem.player_id };
   } catch {
     return null;
   }

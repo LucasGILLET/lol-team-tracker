@@ -49,6 +49,8 @@ const PickZ = z.object({
   cs: num.default(0), g: num.default(0),
   gd15: opt, gd25: opt, sk: opt, sd: opt, dmg: opt,
   vs: opt, wp: opt, wk: opt, cw: opt,
+  sp: z.array(z.number().int().min(0).max(99999)).max(2).optional(),
+  rq: z.number().int().min(0).max(999999).nullable().optional(),
   items: z.array(z.number().int()).max(8).optional(),
   build: z.array(z.object({ t: num, id: z.number().int() })).max(80).optional(),
 });
@@ -82,6 +84,7 @@ const SeriesZ = z.object({
   notes: z.string().max(2000).default(""),
   comp: z.string().max(80).default(""),
   phase: z.string().max(80).default(""),
+  goal: z.string().max(300).default(""),
   games: z.array(GameZ).min(1).max(7),
 });
 type SeriesIn = z.infer<typeof SeriesZ>;
@@ -94,11 +97,11 @@ const Creds = z.object({
 // ------------------------------------------------------------------ helpers métier
 function seriesStmts(s: SeriesIn, id: string, by: string): Stmt[] {
   const st: Stmt[] = [[
-    `insert into series (id, kind, date, opp, fmt, patch, side, notes, comp, phase, updated_at, updated_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now(), $11)
+    `insert into series (id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, updated_at, updated_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12, now(), $11)
      on conflict (id) do update set kind=$2, date=$3, opp=$4, fmt=$5, patch=$6, side=$7, notes=$8, comp=$9, phase=$10,
-       updated_at=now(), updated_by=$11`,
-    [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by],
+       goal=$12, updated_at=now(), updated_by=$11`,
+    [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by, s.goal],
   ], ["delete from games where series_id = $1", [id]]];
   s.games.forEach((g, i) => st.push([
     `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events)
@@ -126,7 +129,7 @@ async function loadState() {
     "select id, name, role, riot_id, active from players order by sort, id");
   const av = await q<{ player_id: string; slot: string; status: number }>("select player_id, slot, status from availability");
   const series = await q<{ id: string; kind: string } & Record<string, string | number>>(
-    "select id, kind, date, opp, fmt, patch, side, notes, comp, phase from series order by date, updated_at");
+    "select id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal from series order by date, updated_at");
   const games = await q<Record<string, unknown>>(
     `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events
      from games order by series_id, idx`);
@@ -143,7 +146,7 @@ async function loadState() {
   const shaped = series.map((s) => ({ ...s, games: byS.get(s.id as string) || [] }));
   // Planifiés : à venir et des 30 derniers jours (pour relier un résultat à son créneau).
   const planned = await q<Record<string, string | number>>(
-    `select id, kind, date, time, opp, opgg, fmt, comp, phase, notes from planned
+    `select id, kind, date, time, opp, opgg, fmt, comp, phase, notes, goal from planned
      where date >= to_char(now() - interval '30 days', 'YYYY-MM-DD') order by date, time`);
   return {
     team: team?.name || "Mon équipe",
@@ -184,16 +187,16 @@ pub("POST", "/api/setup", async ({ req }) => {
   const [m] = await d.query<Member>(
     "insert into members (email, name, password_hash, role) values ($1,$2,$3,'admin') returning id, email, name, role, player_id",
     [c.email, c.name, await hashPassword(c.password)]);
-  return json({ me: publicMember(m) }, 201, { "set-cookie": await sessionCookie(m.id, req) });
+  return json({ me: publicMember(m) }, 201, { "set-cookie": await sessionCookie(m.id, 0, req) });
 });
 
 pub("POST", "/api/login", async ({ req }) => {
   const c = await body(req, z.object({ email: z.string().trim().toLowerCase(), password: z.string() }));
-  const rows = await (await db()).query<Member & { password_hash: string }>(
-    "select id, email, name, role, player_id, password_hash from members where email = $1", [c.email]);
+  const rows = await (await db()).query<Member & { password_hash: string; session_version: number }>(
+    "select id, email, name, role, player_id, password_hash, session_version from members where email = $1", [c.email]);
   const m = rows[0];
   if (!m || !(await checkPassword(c.password, m.password_hash))) throw new HttpError(401, "Email ou mot de passe incorrect.");
-  return json({ me: publicMember(m) }, 200, { "set-cookie": await sessionCookie(m.id, req) });
+  return json({ me: publicMember(m) }, 200, { "set-cookie": await sessionCookie(m.id, m.session_version, req) });
 });
 
 pub("POST", "/api/logout", async () => json({ ok: true }, 200, { "set-cookie": clearCookie() }));
@@ -203,8 +206,11 @@ route("PUT", "/api/me/password", "player", async ({ req, me }) => {
   const d = await db();
   const [row] = await d.query<{ password_hash: string }>("select password_hash from members where id = $1", [me.id]);
   if (!(await checkPassword(c.current, row.password_hash))) throw new HttpError(400, "Mot de passe actuel incorrect.");
-  await d.query("update members set password_hash = $1 where id = $2", [await hashPassword(c.next), me.id]);
-  return json({ ok: true });
+  // Nouvelle version de session : les autres appareils connectés sont déconnectés, celui-ci reste connecté.
+  const [{ session_version: sv }] = await d.query<{ session_version: number }>(
+    "update members set password_hash = $1, session_version = session_version + 1 where id = $2 returning session_version",
+    [await hashPassword(c.next), me.id]);
+  return json({ ok: true }, 200, { "set-cookie": await sessionCookie(me.id, sv, req) });
 });
 
 // --- invitations
@@ -230,7 +236,45 @@ pub("POST", "/api/invites/:token/accept", async ({ req, p }) => {
     ["insert into members (email, name, password_hash, role, player_id) values ($1,$2,$3,$4,$5)", [c.email, c.name, hash, inv.role, inv.player_id]],
   ]);
   const [m] = await d.query<Member>("select id, email, name, role, player_id from members where email = $1", [c.email]);
-  return json({ me: publicMember(m) }, 201, { "set-cookie": await sessionCookie(m.id, req) });
+  return json({ me: publicMember(m) }, 201, { "set-cookie": await sessionCookie(m.id, 0, req) });
+});
+
+// --- réinitialisation du mot de passe (lien créé par un admin, valable 48 h, à usage unique)
+route("POST", "/api/members/:id/reset", "admin", async ({ p, me }) => {
+  const d = await db();
+  const [m] = await d.query<{ id: string }>("select id from members where id = $1", [p.id]);
+  if (!m) throw new HttpError(404, "Membre introuvable.");
+  const token = randomToken();
+  await d.tx([
+    ["delete from password_resets where member_id = $1 and used_at is null", [p.id]],
+    ["insert into password_resets (token, member_id, created_by, expires_at) values ($1,$2,$3, now() + interval '48 hours')", [token, p.id, me.id]],
+  ]);
+  return json({ token }, 201);
+});
+
+pub("GET", "/api/reset/:token", async ({ p }) => {
+  const rows = await (await db()).query<{ name: string }>(
+    `select m.name from password_resets r join members m on m.id = r.member_id
+     where r.token = $1 and r.used_at is null and r.expires_at > now()`, [p.token]);
+  if (!rows[0]) throw new HttpError(404, "Lien invalide ou expiré. Demande un nouveau lien à un admin.");
+  return json(rows[0]);
+});
+
+pub("POST", "/api/reset/:token", async ({ req, p }) => {
+  const c = await body(req, z.object({ password: z.string().min(8, "8 caractères minimum").max(200) }));
+  const d = await db();
+  const [r] = await d.query<{ member_id: string }>(
+    "select member_id from password_resets where token = $1 and used_at is null and expires_at > now()", [p.token]);
+  if (!r) throw new HttpError(404, "Lien invalide ou expiré. Demande un nouveau lien à un admin.");
+  const hash = await hashPassword(c.password);
+  await d.tx([
+    ["update password_resets set used_at = now() where token = $1", [p.token]],
+    // Les sessions ouvertes avant la réinitialisation sont invalidées.
+    ["update members set password_hash = $1, session_version = session_version + 1 where id = $2", [hash, r.member_id]],
+  ]);
+  const [m] = await d.query<Member & { session_version: number }>(
+    "select id, email, name, role, player_id, session_version from members where id = $1", [r.member_id]);
+  return json({ me: publicMember(m) }, 200, { "set-cookie": await sessionCookie(m.id, m.session_version, req) });
 });
 
 // --- données de l'équipe
@@ -272,13 +316,14 @@ route("PUT", "/api/planned", "coach", async ({ req }) => {
     comp: z.string().max(80).default(""),
     phase: z.string().max(80).default(""),
     notes: z.string().max(1000).default(""),
+    goal: z.string().max(300).default(""),
   }));
   const id = c.id || crypto.randomUUID();
   await (await db()).query(
-    `insert into planned (id, kind, date, time, opp, opgg, fmt, comp, phase, notes, updated_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
-     on conflict (id) do update set kind=$2, date=$3, time=$4, opp=$5, opgg=$6, fmt=$7, comp=$8, phase=$9, notes=$10, updated_at=now()`,
-    [id, c.kind, c.date, c.time, c.opp, c.opgg, c.fmt, c.kind === "tournoi" ? c.comp : "", c.kind === "tournoi" ? c.phase : "", c.notes]);
+    `insert into planned (id, kind, date, time, opp, opgg, fmt, comp, phase, notes, goal, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now())
+     on conflict (id) do update set kind=$2, date=$3, time=$4, opp=$5, opgg=$6, fmt=$7, comp=$8, phase=$9, notes=$10, goal=$11, updated_at=now()`,
+    [id, c.kind, c.date, c.time, c.opp, c.opgg, c.fmt, c.kind === "tournoi" ? c.comp : "", c.kind === "tournoi" ? c.phase : "", c.notes, c.goal]);
   return json({ id });
 });
 

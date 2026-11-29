@@ -6,7 +6,7 @@ import { byDate } from "./lib/format";
 import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
 import { Drawer } from "./components/Drawer";
-import { AuthScreen } from "./pages/Auth";
+import { AuthScreen, ResetScreen } from "./pages/Auth";
 import { Home } from "./pages/Home";
 import { Scrims, Tournois } from "./pages/SeriesList";
 import { Stats } from "./pages/Stats";
@@ -24,6 +24,8 @@ export function App() {
   }, []);
   if (err) return <div className="auth"><div className="auth-card"><h1>Serveur injoignable</h1><p className="err">{err}</p></div></div>;
   if (!session) return <div className="auth"><p className="mut">Chargement…</p></div>;
+  const resetToken = new URLSearchParams(location.search).get("reset");
+  if (resetToken) return <ResetScreen token={resetToken} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
   if (!session.me) return <AuthScreen setupNeeded={session.setupNeeded} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
   return <Shell me={session.me} onLogout={() => setSession({ me: null, setupNeeded: false })} />;
 }

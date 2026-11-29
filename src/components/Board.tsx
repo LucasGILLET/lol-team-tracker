@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useApp } from "../lib/ctx";
 import { fD, fT, gdc, gpch, res, spl } from "../lib/format";
 import { boData } from "../lib/stats";
-import { itemIcon, useItemNames } from "../lib/dd";
+import { itemIcon, spellIcon, useItemNames, useSpells } from "../lib/dd";
 import type { Pick, Series, Side } from "../lib/types";
 import { Badge, Portrait } from "./Champ";
 import { RoleIcon, Tkd } from "./icons";
@@ -23,19 +23,38 @@ export function PlayerLink({ pid, name, className = "plk" }: { pid: string; name
 
 const TRINKETS = new Set([3340, 3363, 3364, 3330]);
 
-/** Build de fin de game : les items, puis la balise (trinket) à part. */
-export function Build({ items }: { items?: number[] }) {
+// Emplacement de quête de rôle : 1200-1204 et 1222 = quête en cours, sinon récompense obtenue
+// (12xx « Récompense… », ou bottes / balise placées dans l'emplacement de rôle).
+const QUEST_PENDING = new Set([1200, 1201, 1202, 1203, 1204, 1222]);
+
+/** Bloc de fin de game : sorts d'invocateur | items + balise | quête de rôle. */
+export function Build({ p }: { p: Pick }) {
   const names = useItemNames();
-  if (!items?.length) return null;
+  const spells = useSpells();
+  const items = p.items || [];
+  if (!items.length && !p.sp?.length && !p.rq) return null;
   const main = items.filter((i) => !TRINKETS.has(i)), tk = items.filter((i) => TRINKETS.has(i));
-  const Ic = ({ id, cls = "" }: { id: number; cls?: string }) => (
-    <img className={"itm " + cls} src={itemIcon(id)} alt={names[id] || ""} title={names[id] || `Item ${id}`} loading="lazy" decoding="async"
-      onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+  const hide = (e: React.SyntheticEvent<HTMLImageElement>) => { e.currentTarget.style.visibility = "hidden"; };
+  const Ic = ({ id, cls = "", title }: { id: number; cls?: string; title?: string }) => (
+    <img className={"itm " + cls} src={itemIcon(id)} alt={names[id] || ""} title={title || names[id] || `Item ${id}`} loading="lazy" decoding="async" onError={hide} />
   );
+  const done = p.rq ? !QUEST_PENDING.has(p.rq) : false;
   return (
     <span className="its">
+      {p.sp?.length ? (
+        <span className="its-g sps">
+          {p.sp.map((s, i) => spells[s]
+            ? <img key={i} className="itm sp" src={spellIcon(spells[s].id)} alt={spells[s].name} title={spells[s].name} loading="lazy" decoding="async" onError={hide} />
+            : <span key={i} className="itm sp" title={`Sort ${s}`} />)}
+        </span>
+      ) : null}
       {main.map((id, i) => <Ic key={i} id={id} />)}
       {tk.map((id, i) => <Ic key={"t" + i} id={id} cls="tk" />)}
+      {p.rq ? (
+        <span className={`its-g rq ${done ? "ok" : "wip"}`}>
+          <Ic id={p.rq} cls="rqi" title={`Quête de rôle ${done ? "terminée" : "en cours"} : ${names[p.rq] || p.rq}`} />
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -48,11 +67,11 @@ function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p
     <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{p.champ || "—"}</span></div>,
     <div key="kd" className="kd"><b>{p.k} / {p.d} / {p.a}</b><span>{sub}</span></div>,
   ];
-  const hasB = !!p.items?.length;
+  const hasB = !!(p.items?.length || p.sp?.length || p.rq);
   return (
     <div className={`hf${rev ? " r" : ""} s${sd === "Red" ? "R" : "B"}${hasB ? " wb" : ""}`}>
       {rev ? parts.reverse() : parts}
-      {hasB && <Build items={p.items} />}
+      {hasB && <Build p={p} />}
     </div>
   );
 }

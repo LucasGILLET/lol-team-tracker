@@ -15,11 +15,18 @@ interface SumPlayer {
   participantId: number; name: string; team: 100 | 200; win: boolean; championId: number; champion: string; role: string | null;
   kills: number; deaths: number; assists: number; cs?: number; goldEarned?: number; damage?: number;
   visionScore?: number | null; wardsPlaced?: number | null; wardsKilled?: number | null; controlWards?: number | null;
+  spells?: (number | null)[]; roleBoundItem?: number | null;
   goldDiffAt15?: number | null; goldDiffAt25?: number | null; soloKills?: number | null; soloDeaths?: number | null;
   finalItems?: { itemId: number }[]; build?: { time_ms: number; itemId: number }[];
 }
 interface SumEvent { t: number; type: string; team: number | null; killer?: number | null; victim?: number | null; sub?: string | null; lane?: string | null; tier?: string | null }
 interface Summary { gameId: number; me?: string; date: number; durationSec: number; patch?: string; bans?: Record<string, number[]>; players: SumPlayer[]; events?: SumEvent[] }
+
+/** Sorts d'invocateur et quête de rôle d'un joueur de l'export. */
+function spellsQuest(p: SumPlayer): { sp?: number[]; rq?: number } {
+  const sp = (p.spells || []).filter((x): x is number => typeof x === "number" && x > 0).slice(0, 2);
+  return { ...(sp.length ? { sp } : {}), ...(p.roleBoundItem ? { rq: p.roleBoundItem } : {}) };
+}
 
 const MONSTER: Record<string, string> = { dragon: "dragon", baron_nashor: "baron", riftherald: "herald", horde: "grubs", atakhan: "atakhan" };
 /** Déroulé de l'export -> événements de l'app, du point de vue de notre équipe. */
@@ -134,11 +141,12 @@ export function ImportPage() {
         pid, champ: champ(p), k: p.kills, d: p.deaths, a: p.assists, cs: p.cs || 0, g: p.goldEarned || 0,
         gd15: p.goldDiffAt15 ?? null, gd25: p.goldDiffAt25 ?? null, sk: p.soloKills ?? null, sd: p.soloDeaths ?? null, dmg: p.damage ?? null,
         vs: p.visionScore ?? null, wp: p.wardsPlaced ?? null, wk: p.wardsKilled ?? null, cw: p.controlWards ?? null,
+        ...spellsQuest(p),
         items: (p.finalItems || []).map((i) => i.itemId).slice(0, 8), ...(build ? { build } : {}),
       });
       epicks.push(e ? {
         pid, champ: champ(e), k: e.kills, d: e.deaths, a: e.assists, cs: e.cs || 0, g: e.goldEarned || 0, vs: e.visionScore ?? null,
-        items: (e.finalItems || []).map((i) => i.itemId).slice(0, 8),
+        items: (e.finalItems || []).map((i) => i.itemId).slice(0, 8), ...spellsQuest(e),
       }
         : { pid, champ: "", k: 0, d: 0, a: 0, cs: 0, g: 0 });
     });
@@ -160,6 +168,8 @@ export function ImportPage() {
       series.push({
         kind: gr.kind, date: isoD(new Date(list[0].date)), opp: gr.opp.trim(), fmt, patch: gs[0].patch || "",
         side: gs[0].side, notes: gr.notes, comp: gr.comp, phase: gr.phase, games: gs,
+        // Objectif repris du créneau planifié (même jour, même adversaire).
+        goal: S.planned.find((p) => p.date === isoD(new Date(list[0].date)) && p.opp.trim().toLowerCase() === gr.opp.trim().toLowerCase())?.goal || "",
       });
     }
     setBusy(true);
@@ -200,9 +210,16 @@ export function ImportPage() {
         const find = (c: string, team: number) => sm.players.find((p) => p.team === team && norm(champ(p)) === norm(c));
         // Build de fin de game : ajouté seulement s'il manque.
         const withItems = (pk: Pick, sp: SumPlayer): Pick => {
-          if (pk.items?.length || !sp.finalItems?.length) return pk;
-          filled++; changed = true;
-          return { ...pk, items: sp.finalItems.map((i) => i.itemId).slice(0, 8) };
+          let out = pk;
+          if (!pk.items?.length && sp.finalItems?.length) {
+            filled++; changed = true;
+            out = { ...out, items: sp.finalItems.map((i) => i.itemId).slice(0, 8) };
+          }
+          // Sorts d'invocateur et quête de rôle : ajoutés s'ils manquent.
+          const sq = spellsQuest(sp);
+          if (!out.sp?.length && sq.sp) { out = { ...out, sp: sq.sp }; filled++; changed = true; }
+          if (out.rq == null && sq.rq) { out = { ...out, rq: sq.rq }; filled++; changed = true; }
+          return out;
         };
         const picks = g.picks.map((pk) => {
           const sp = find(pk.champ, us);
@@ -255,7 +272,7 @@ export function ImportPage() {
           <div className="refill">
             <div>
               <b>{refresh.length} partie(s) déjà importée(s)</b>
-              <span className="mut small">On peut y ajouter les données qui manquent (vision, builds, déroulé des kills et objectifs…). Les valeurs existantes et tes corrections ne sont jamais écrasées.</span>
+              <span className="mut small">On peut y ajouter les données qui manquent (vision, builds, sorts, quêtes de rôle, déroulé des kills et objectifs…). Les valeurs existantes et tes corrections ne sont jamais écrasées.</span>
             </div>
             <button className="pri" disabled={busy} onClick={fillKnown}>Compléter</button>
             <button onClick={() => setRefresh([])}>Ignorer</button>

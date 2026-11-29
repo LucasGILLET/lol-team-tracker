@@ -80,6 +80,18 @@ create table if not exists planned (
   notes      text not null default '',
   updated_at timestamptz not null default now()
 );
+-- Objectif d'entraînement du scrim (ex. « strong side top »), sur le créneau planifié et sur le résultat.
+alter table planned add column if not exists goal text not null default '';
+alter table series add column if not exists goal text not null default '';
+-- Réinitialisation de mot de passe par lien (créé par un admin) + invalidation des anciennes sessions.
+alter table members add column if not exists session_version int not null default 0;
+create table if not exists password_resets (
+  token      text primary key,
+  member_id  uuid not null references members(id) on delete cascade,
+  created_by uuid references members(id) on delete set null,
+  expires_at timestamptz not null,
+  used_at    timestamptz
+);
 -- Déroulé de la partie (kills et objectifs horodatés), ajouté après la première version.
 alter table games add column if not exists events jsonb not null default '[]';
 

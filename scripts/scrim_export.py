@@ -396,6 +396,8 @@ def export_game(lcu, game_id, args, dd, me_name):
             "wardsPlaced": st.get("wardsPlaced"),
             "wardsKilled": st.get("wardsKilled"),
             "controlWards": st.get("visionWardsBoughtInGame"),
+            "spells": [p.get("spell1Id"), p.get("spell2Id")],
+            "roleBoundItem": st.get("roleBoundItem") or None,  # emplacement de la quête de rôle
             "build": [{"time_ms": t, "time": mmss(t), "itemId": i, "item": item_names.get(i)} for t, i in build],
             "finalItems": [{"itemId": i, "item": item_names.get(i)}
                            for i in (st.get(f"item{k}", 0) for k in range(7)) if i],
