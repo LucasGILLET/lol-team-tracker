@@ -533,3 +533,24 @@ table.vis tr:last-child td { border-bottom: 0; }
   .xs-p { width: min(250px, 80vw); }
   .xs-b { width: 30px; height: 30px; }
 }
+
+/* MVP désigné par le coach */
+.mvpsel { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #c4b5fd; }
+.mvpsel select { padding: 3px 6px; font-size: 12.5px; max-width: 200px; }
+.cmvp-b { font-style: normal; display: inline-block; padding: 1px 7px; margin-right: 6px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: #1e1036;
+  background: linear-gradient(135deg, #ddd6fe, #a78bfa 60%, #7c3aed); vertical-align: 1px; }
+.hf.cmvp { box-shadow: inset 0 0 0 1.5px rgba(167,139,250,.75), 0 0 14px rgba(167,139,250,.25) !important; }
+@media (max-width: 760px) { .mvpsel { margin-left: 0; width: 100%; } .mvpsel select { flex: 1; max-width: none; } }
+
+/* Lien op.gg sur le profil d'un joueur */
+.pp-og { display: inline-flex; align-items: center; margin-left: 8px; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  color: #fff; text-decoration: none; background: rgba(79,131,255,.22); box-shadow: inset 0 0 0 1px rgba(79,131,255,.5); vertical-align: middle; }
+.pp-og:hover { background: rgba(79,131,255,.4); }
+
+/* Timeline : paquets d'objectifs qui s'écartent au survol */
+.flow-o { transition: transform .18s ease-out; }
+.flow-cl.open .flow-o circle { filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+.flow-n circle { fill: #f5c542; stroke: var(--pn); stroke-width: 1.5; }
+.flow-n text { font-size: 9px; font-weight: 800; fill: #2b1c00; pointer-events: none; }
+.flow-n { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .flow-o { transition: none; } }

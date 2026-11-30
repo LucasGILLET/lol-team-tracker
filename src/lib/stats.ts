@@ -117,7 +117,8 @@ export function plBest(S: TeamState, pid: string): string {
 export interface PlRow { s: Series; g: Game; gi: number; p: Pick; e: Pick | null; tk: number; win: boolean; min: number }
 export function plRows(S: TeamState, pid: string): PlRow[] {
   const R: PlRow[] = [];
-  [...S.scrims].sort((a, b) => byDate(b, a)).forEach((s) => s.games.forEach((g, gi) => {
+  // Ordre chronologique inverse : séries les plus récentes d'abord, et dans une série G3, G2, G1.
+  [...S.scrims].sort((a, b) => byDate(b, a)).forEach((s) => s.games.map((g, gi) => ({ g, gi })).reverse().forEach(({ g, gi }) => {
     const j = g.picks.findIndex((x) => x.pid === pid);
     if (j < 0) return;
     R.push({ s, g, gi, p: g.picks[j], e: (g.epicks || [])[j] || null, tk: sum(g.picks, (x) => x.k), win: g.win, min: (g.dur || 0) / 60 });

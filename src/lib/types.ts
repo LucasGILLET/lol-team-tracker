@@ -58,6 +58,8 @@ export interface Game {
   epicks: Pick[];
   lcuGameId?: number | null;
   events?: GameEvent[];
+  /** MVP désigné par le coach : pid d'un de nos joueurs, ou « e:pid » pour son vis-à-vis. */
+  mvp?: string;
 }
 
 export interface Series {
@@ -73,6 +75,8 @@ export interface Series {
   phase: string;
   /** Objectif d'entraînement du scrim (ex. « strong side top »). */
   goal?: string;
+  /** MVP du BO désigné par le coach (même codage que Game.mvp). */
+  mvp?: string;
   games: Game[];
 }
 
@@ -94,6 +98,8 @@ export interface Planned {
 
 export interface TeamState {
   team: string;
+  /** Région op.gg (euw, na, kr…). */
+  region?: string;
   players: Player[];
   avail: Record<string, Record<string, number>>;
   scrims: Series[];

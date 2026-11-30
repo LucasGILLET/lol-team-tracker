@@ -89,19 +89,32 @@ export function Build({ p }: { p: Pick }) {
   );
 }
 
-function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p: Pick; t: number; rev?: boolean; sd: Side; dur: number }) {
+/** Menu de choix du MVP par le coach (nos joueurs, puis les vis-à-vis adverses). */
+function MvpSelect({ value, opts, onChange, label }: { value: string; opts: { v: string; l: string }[]; onChange: (v: string) => void; label: string }) {
+  return (
+    <label className="mvpsel" title={label}>
+      <span>★ MVP coach</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {opts.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function Half({ name, pid, p, t, rev, sd, dur, cmvp }: { name: string; pid?: string; p: Pick; t: number; rev?: boolean; sd: Side; dur: number; cmvp?: boolean }) {
   const kp = t ? Math.round((100 * (p.k + p.a)) / t) + "%" : "—";
   const sub = [kp + " KP", p.cs ? `${p.cs} CS${dur ? ` (${(p.cs / (dur / 60)).toFixed(1)}/min)` : ""}` : ""].filter(Boolean).join(" · ");
   const parts = [
     <Portrait key="pt" c={p.champ} lv={p.lv} />,
     <Loadout key="lo" p={p} title={`${name} · ${p.champ || "?"}`} />,
-    <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{p.champ || "—"}</span></div>,
+    <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{cmvp ? <i className="cmvp-b" title="MVP désigné par le coach">★ MVP</i> : null}{p.champ || "—"}</span></div>,
     <div key="kd" className="kd"><b>{p.k} / {p.d} / {p.a}</b><span>{sub}</span></div>,
   ];
   // Mise en page enrichie (grille explicite) dès qu'on a des items, des sorts ou des runes.
   const hasB = !!(p.items?.length || p.sp?.length || p.rq || p.ru?.k);
   return (
-    <div className={`hf${rev ? " r" : ""} s${sd === "Red" ? "R" : "B"}${hasB ? " wb" : ""}`}>
+    <div className={`hf${rev ? " r" : ""} s${sd === "Red" ? "R" : "B"}${hasB ? " wb" : ""}${cmvp ? " cmvp" : ""}`}>
       {rev ? parts.reverse() : parts}
       {hasB && <Build p={p} />}
     </div>
@@ -111,7 +124,7 @@ function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p
 const Bans = ({ list }: { list: string[] }) => <>{list.map((x, i) => <span key={i} className="ban" title={x}><Badge c={x} /></span>)}</>;
 
 export function GameBoard({ s, i }: { s: Series; i: number }) {
-  const { S } = useApp();
+  const { S, can, saveSeries } = useApp();
   const g = s.games[i];
   const side: Side = g.side || s.side || "Blue";
   const os: Side = side === "Blue" ? "Red" : "Blue";
@@ -132,6 +145,12 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
         <span className={`rs ${g.win ? "fw" : "fl"}`}>{g.win ? "WIN" : "LOSS"}</span>
         {g.dur ? <span className="mut">Durée {fT(g.dur)}</span> : null}
         {patch ? <span className="fmt pch" title="Patch">Patch {patch}</span> : null}
+        {can("coach") ? (
+          <MvpSelect label="MVP de la game désigné par le coach" value={g.mvp || ""}
+            opts={[...g.picks.map((p) => ({ v: p.pid, l: `${pl(p).name}${p.champ ? ` (${p.champ})` : ""}` })),
+              ...E.map((e) => ({ v: "e:" + e.pid, l: `Adversaire${e.champ ? ` (${e.champ})` : ""}` }))]}
+            onChange={(v) => { void saveSeries({ ...s, games: s.games.map((x, k) => (k === i ? { ...x, mvp: v } : x)) }); }} />
+        ) : null}
       </div>
       <div className="tm">
         <div className="mu mh">
@@ -144,12 +163,12 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
           const e = E[j] || NOPICK;
           return (
             <div className="mu" key={j}>
-              <Half name={P.name} pid={P.id} p={p} t={tk} sd={side} dur={g.dur} />
+              <Half name={P.name} pid={P.id} p={p} t={tk} sd={side} dur={g.dur} cmvp={!!g.mvp && g.mvp === p.pid} />
               <div className="rc">
                 <span className="ri"><RoleIcon role={P.role} /></span>
                 {(p.g || e.g) ? <small className={`gd ${gdc(gdif[j])}`}>{fD(gdif[j])}</small> : null}
               </div>
-              <Half name="Adversaire" p={e} t={ek} rev sd={os} dur={g.dur} />
+              <Half name="Adversaire" p={e} t={ek} rev sd={os} dur={g.dur} cmvp={!!g.mvp && g.mvp === "e:" + p.pid} />
             </div>
           );
         })}
@@ -167,7 +186,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
 }
 
 export function BoardAll({ s }: { s: Series }) {
-  const { S } = useApp();
+  const { S, can, saveSeries } = useApp();
   const G = s.games;
   const r = res(s);
   const { D, bk, bs } = boData(S, s);
@@ -175,21 +194,28 @@ export function BoardAll({ s }: { s: Series }) {
   const EK = sum(G, (g) => sum(g.epicks || [], (x) => x.k)), ED = sum(G, (g) => sum(g.epicks || [], (x) => x.d)), EA = sum(G, (g) => sum(g.epicks || [], (x) => x.a));
   const gt = sum(G, (g) => g.picks.reduce((u, p, j) => u + ((p.g || 0) - (((g.epicks || [])[j] || NOPICK).g || 0)), 0));
   const hasG = G.some((g) => g.picks.some((p, j) => p.g || ((g.epicks || [])[j] || NOPICK).g));
-  const half = (rev: boolean, nameEl: JSX.Element, A: ReturnType<typeof boData>["D"][number]["A"], L: ReturnType<typeof boData>["D"][number]["L"], key: "p" | "e", best: number) => {
+  const half = (rev: boolean, nameEl: JSX.Element, A: ReturnType<typeof boData>["D"][number]["A"], L: ReturnType<typeof boData>["D"][number]["L"], key: "p" | "e", best: number, coach = false) => {
     const parts = [
       <div key="cs" className="cstrip">{L.map((x) => <span key={x.gi} title={`Game ${x.gi + 1} · ${x[key].champ || "—"}`}><Portrait c={x[key].champ} /></span>)}</div>,
-      <div key="nm" className="nm">{nameEl}<span>{best ? <i className="mvp">MVP</i> : null}<em className="ng">{L.length} game{L.length > 1 ? "s" : ""}</em></span></div>,
+      <div key="nm" className="nm">{nameEl}<span>{coach ? <i className="cmvp-b" title="MVP du BO désigné par le coach">★ MVP coach</i> : null}{best ? <i className="mvp" title="MVP calculé (KP, écart d’or, CS/min, KDA)">MVP</i> : null}<em className="ng">{L.length} game{L.length > 1 ? "s" : ""}</em></span></div>,
       <div key="kd" className="kd"><b>{A.k} / {A.d} / {A.a}</b><span>{["KDA " + A.kda.toFixed(2), A.kp != null ? A.kp + "% KP" : "", A.cspm ? A.cspm.toFixed(1) + " CS/min" : ""].filter(Boolean).join(" · ")}</span></div>,
     ];
     return (
-      <div className={`hf sm${rev ? " r" : ""}${best ? " best" : ""}`} title={best ? `Meilleur joueur du BO (score ${Math.round(100 * best)}/100)` : undefined}>
+      <div className={`hf sm${rev ? " r" : ""}${best ? " best" : ""}${coach ? " cmvp" : ""}`} title={best ? `Meilleur joueur du BO (score ${Math.round(100 * best)}/100)` : undefined}>
         {rev ? parts.reverse() : parts}
       </div>
     );
   };
   return (
     <div className="gm">
-      <div className="gh"><b>Résumé du BO</b><span className={`rs ${r.win ? "fw" : r.draw ? "" : "fl"}`}>{r.w}–{r.l}</span><span className="mut">{G.length} games</span></div>
+      <div className="gh">
+        <b>Résumé du BO</b><span className={`rs ${r.win ? "fw" : r.draw ? "" : "fl"}`}>{r.w}–{r.l}</span><span className="mut">{G.length} games</span>
+        {can("coach") ? (
+          <MvpSelect label="MVP du BO désigné par le coach" value={s.mvp || ""}
+            opts={[...D.map((d) => ({ v: d.pl.id, l: d.pl.name })), ...D.map((d) => ({ v: "e:" + d.pl.id, l: `Adversaire face à ${d.pl.name}` }))]}
+            onChange={(v) => { void saveSeries({ ...s, mvp: v }); }} />
+        ) : null}
+      </div>
       <div className="tm">
         <div className="mu mh">
           <div className="th"><b>{S.team}</b><Tkd k={TK} d={TD} a={TA} side="Blue" /></div>
@@ -198,17 +224,17 @@ export function BoardAll({ s }: { s: Series }) {
         </div>
         {D.map((d, i) => (
           <div className="mu" key={d.pl.id}>
-            {half(false, <PlayerLink pid={d.pl.id} name={d.pl.name} />, d.A, d.L, "p", bk === "p" + i ? bs : 0)}
+            {half(false, <PlayerLink pid={d.pl.id} name={d.pl.name} />, d.A, d.L, "p", bk === "p" + i ? bs : 0, !!s.mvp && s.mvp === d.pl.id)}
             <div className="rc">
               <span className="ri"><RoleIcon role={d.pl.role} /></span>
               {d.gl.length ? <small className={`gd ${gdc(d.gd)}`} title="Écart d’or cumulé sur le BO">{fD(d.gd)}</small> : null}
             </div>
-            {half(true, <b>Adversaire</b>, d.B, d.L, "e", bk === "e" + i ? bs : 0)}
+            {half(true, <b>Adversaire</b>, d.B, d.L, "e", bk === "e" + i ? bs : 0, !!s.mvp && s.mvp === "e:" + d.pl.id)}
           </div>
         ))}
       </div>
       <p className="mut" style={{ fontSize: 12.5, margin: "6px 4px 0" }}>
-        Totaux cumulés sur toutes les games du BO. Chaque joueur est comparé à son vis-à-vis (même ligne). Le cadre doré désigne le meilleur joueur du BO (KP, écart d’or, CS/min et KDA).
+        Totaux cumulés sur toutes les games du BO. Chaque joueur est comparé à son vis-à-vis (même ligne). Le cadre doré désigne le meilleur joueur du BO calculé (KP, écart d’or, CS/min et KDA) ; « ★ MVP coach » est le choix du coach.
       </p>
     </div>
   );

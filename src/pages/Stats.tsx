@@ -290,6 +290,9 @@ function PlayerStats({ pid }: { pid: string }) {
   const [modal, setModal] = useState<null | "gdm" | "gom" | "skm" | "vsm">(null);
   const close = () => setModal(null);
   const pl = S.players.find((x) => x.id === pid)!;
+  // Lien op.gg à partir du Riot ID « Nom#TAG » et de la région de l'équipe.
+  const [rn, rt] = (pl.riotId || "").split("#");
+  const opgg = rn && rt ? `https://op.gg/lol/summoners/${S.region || "euw"}/${encodeURIComponent(rn.trim())}-${encodeURIComponent(rt.trim())}` : null;
   const R = plRows(S, pid);
   if (!R.length) {
     return (
@@ -381,6 +384,7 @@ function PlayerStats({ pid }: { pid: string }) {
         <div className="pp-av"><PpImg c={main && main[0]} w={96} h={96} /></div>
         <div className="pp-id">
           <h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
+          {opgg && <a className="pp-og" href={opgg} target="_blank" rel="noopener noreferrer" title={`Profil op.gg de ${pl.riotId}`}>op.gg ↗</a>}
           <div className="pp-sub">
             {best ? <>Meilleur champion : <b>{best}</b></> : "Aucun champion saisi"}
           </div>

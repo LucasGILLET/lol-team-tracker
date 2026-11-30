@@ -71,6 +71,7 @@ const GameZ = z.object({
   picks: z.array(PickZ).max(10),
   epicks: z.array(PickZ).max(10).default([]),
   lcuGameId: z.number().int().positive().nullable().optional(),
+  mvp: z.string().max(60).default(""),
   events: z.array(z.object({
     t: z.number().int().min(0).max(4 * 3600),
     k: z.string().max(12),
@@ -92,6 +93,7 @@ const SeriesZ = z.object({
   comp: z.string().max(80).default(""),
   phase: z.string().max(80).default(""),
   goal: z.string().max(300).default(""),
+  mvp: z.string().max(60).default(""),
   games: z.array(GameZ).min(1).max(7),
 });
 type SeriesIn = z.infer<typeof SeriesZ>;
@@ -104,16 +106,16 @@ const Creds = z.object({
 // ------------------------------------------------------------------ helpers métier
 function seriesStmts(s: SeriesIn, id: string, by: string): Stmt[] {
   const st: Stmt[] = [[
-    `insert into series (id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, updated_at, updated_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12, now(), $11)
+    `insert into series (id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp, updated_at, updated_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,$13, now(), $11)
      on conflict (id) do update set kind=$2, date=$3, opp=$4, fmt=$5, patch=$6, side=$7, notes=$8, comp=$9, phase=$10,
-       goal=$12, updated_at=now(), updated_by=$11`,
-    [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by, s.goal],
+       goal=$12, mvp=$13, updated_at=now(), updated_by=$11`,
+    [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by, s.goal, s.mvp],
   ], ["delete from games where series_id = $1", [id]]];
   s.games.forEach((g, i) => st.push([
-    `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb)`,
-    [id, i, g.lcuGameId ?? null, g.win, g.side, g.dur, g.patch, g.bo, g.bt, JSON.stringify(g.picks), JSON.stringify(g.epicks), JSON.stringify(g.events)],
+    `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events, mvp)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13)`,
+    [id, i, g.lcuGameId ?? null, g.win, g.side, g.dur, g.patch, g.bo, g.bt, JSON.stringify(g.picks), JSON.stringify(g.epicks), JSON.stringify(g.events), g.mvp],
   ]));
   return st;
 }
@@ -131,14 +133,14 @@ async function lcuConflicts(series: SeriesIn[], ownIds: (string | undefined)[]):
 
 async function loadState() {
   const q = (await db()).query;
-  const [team] = await q<{ name: string }>("select name from team where id = 1");
+  const [team] = await q<{ name: string; region: string }>("select name, region from team where id = 1");
   const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean }>(
     "select id, name, role, riot_id, active from players order by sort, id");
   const av = await q<{ player_id: string; slot: string; status: number }>("select player_id, slot, status from availability");
   const series = await q<{ id: string; kind: string } & Record<string, string | number>>(
-    "select id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal from series order by date, updated_at");
+    "select id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp from series order by date, updated_at");
   const games = await q<Record<string, unknown>>(
-    `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events
+    `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events, mvp
      from games order by series_id, idx`);
   const avail: Record<string, Record<string, number>> = {};
   av.forEach((r) => { (avail[r.player_id] ||= {})[r.slot] = r.status; });
@@ -147,7 +149,7 @@ async function loadState() {
     const ep = ((g.epicks as { champ?: string }[]) || []).map((e) => e.champ).filter(Boolean).join(", ");
     const list = byS.get(g.series_id as string) || [];
     list.push({ win: g.win, side: g.side, dur: g.dur, patch: g.patch, bo: g.bo, bt: g.bt, ep,
-      picks: g.picks, epicks: g.epicks, lcuGameId: g.lcu ? Number(g.lcu) : null, events: g.events || [] });
+      picks: g.picks, epicks: g.epicks, lcuGameId: g.lcu ? Number(g.lcu) : null, events: g.events || [], mvp: g.mvp || "" });
     byS.set(g.series_id as string, list);
   });
   const shaped = series.map((s) => ({ ...s, games: byS.get(s.id as string) || [] }));
@@ -157,6 +159,7 @@ async function loadState() {
      where date >= to_char(now() - interval '30 days', 'YYYY-MM-DD') order by date, time`);
   return {
     team: team?.name || "Mon équipe",
+    region: team?.region || "euw",
     players: players.map((p) => ({ id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active })),
     avail,
     scrims: shaped.filter((s) => s.kind === "scrim"),
@@ -359,6 +362,7 @@ route("PUT", "/api/avail", "player", async ({ req, me }) => {
 route("PUT", "/api/team", "coach", async ({ req }) => {
   const c = await body(req, z.object({
     name: z.string().trim().min(1).max(60),
+    region: z.enum(["euw", "eune", "na", "kr", "br", "lan", "las", "oce", "tr", "ru", "jp", "me", "sg", "tw", "vn"]).default("euw"),
     players: z.array(z.object({
       id: z.string().max(40).optional(),
       name: z.string().trim().min(1).max(40),
@@ -367,7 +371,7 @@ route("PUT", "/api/team", "coach", async ({ req }) => {
       active: z.boolean().default(true),
     })).min(1).max(20),
   }));
-  const st: Stmt[] = [["update team set name = $1 where id = 1", [c.name]]];
+  const st: Stmt[] = [["update team set name = $1, region = $2 where id = 1", [c.name, c.region]]];
   const kept: string[] = [];
   c.players.forEach((p, i) => {
     const id = p.id || "p" + randomToken().slice(0, 8);

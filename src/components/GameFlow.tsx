@@ -42,6 +42,7 @@ interface Tip { x: number; y: number; lines: { c?: string; t: string }[] }
 
 export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string }) {
   const [tip, setTip] = useState<Tip | null>(null);
+  const [hc, setHc] = useState<string | null>(null); // paquet d'objectifs survolé (écarté)
   // Largeur réelle du graphique : il est dessiné à la taille de l'écran, pour garder textes et icônes lisibles sur téléphone.
   const box = useRef<HTMLDivElement>(null);
   const [cw, setCw] = useState(720);
@@ -83,16 +84,33 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
   };
   // Marqueurs d'objectifs : placés à leur minute exacte ; ceux qui tombent au même moment
   // se superposent (léger décalage pour voir la pile) au lieu de s'étaler.
-  const place = (list: GameEvent[]) => {
+  // Objectifs proches dans le temps = un paquet : empilés (léger décalage) au repos,
+  // écartés côte à côte quand on survole le paquet.
+  type Mk = { e: GameEvent; cx: number; sx: number };
+  const clusters = (list: GameEvent[]): Mk[][] => {
+    const out: Mk[][] = [];
     let last = -99;
-    return list.map((e) => {
+    list.forEach((e) => {
       const at = x(e.t);
-      const cx = at - last < 12 ? last + 5 : at;
-      last = cx;
-      return { e, cx: Math.min(cx, W - R - 9) };
+      if (at - last < 12 && out.length) {
+        const cl = out[out.length - 1];
+        cl.push({ e, cx: Math.min(last + 5, W - R - 9), sx: 0 });
+        last = last + 5;
+      } else {
+        out.push([{ e, cx: Math.min(at, W - R - 9), sx: 0 }]);
+        last = at;
+      }
     });
+    // Positions écartées : 22 px entre icônes, centrées sur le paquet et gardées dans le graphique.
+    out.forEach((cl) => {
+      const n = cl.length, mid = (cl[0].cx + cl[n - 1].cx) / 2, step = 22;
+      let start = mid - ((n - 1) * step) / 2;
+      start = Math.max(L + 10, Math.min(start, W - R - 10 - (n - 1) * step));
+      cl.forEach((m, k) => { m.sx = start + k * step; });
+    });
+    return out;
   };
-  const usO = place(objs.filter((e) => e.us)), themO = place(objs.filter((e) => !e.us));
+  const usC = clusters(objs.filter((e) => e.us)), themC = clusters(objs.filter((e) => !e.us));
   const ticks = []; for (let m = 5; m < N; m += 5) ticks.push(m);
   const tot = (us: boolean) => kills.filter((e) => e.us === us).length;
   const show = (cx: number, cy: number, lines: Tip["lines"]) => setTip({ x: (cx / W) * 100, y: cy, lines });
@@ -131,13 +149,36 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
                 ])} />
             );
           })}
-          {[...usO.map((o) => ({ ...o, cy: OBJ_US })), ...themO.map((o) => ({ ...o, cy: OBJ_THEM }))].map(({ e, cx, cy }, i) => (
-            <g key={i} className="flow-o" onMouseEnter={() => show(cx, cy, [{ c: e.us ? ours : theirs, t: `${mmss(e.t)} · ${objName(e)}` }, { t: e.us ? team : opp }])}>
-              <line x1={x(e.t)} x2={x(e.t)} y1={e.us ? cy + 9 : cy - 9} y2={e.us ? TOP - 4 : BOT + 4} stroke={e.us ? ours : theirs} strokeOpacity=".35" />
-              <circle cx={cx} cy={cy} r="9.5" fill="var(--pn)" stroke={e.us ? ours : theirs} strokeWidth="1.6" />
-              <g transform={`translate(${cx - 6.5} ${cy - 6.5}) scale(.54)`}><Glyph k={e.k} sub={e.sub} /></g>
-            </g>
+          {/* traits vers l'axe, à la minute exacte de chaque objectif */}
+          {objs.map((e, i) => (
+            <line key={"l" + i} x1={x(e.t)} x2={x(e.t)} y1={e.us ? OBJ_US + 9 : OBJ_THEM - 9} y2={e.us ? TOP - 4 : BOT + 4} stroke={e.us ? ours : theirs} strokeOpacity=".35" />
           ))}
+          {[...usC.map((cl, k) => ({ cl, cy: OBJ_US, key: "u" + k })), ...themC.map((cl, k) => ({ cl, cy: OBJ_THEM, key: "t" + k }))].map(({ cl, cy, key }) => {
+            const open = hc === key && cl.length > 1;
+            const lo = Math.min(...cl.map((m) => (open ? m.sx : m.cx))) - 12, hi = Math.max(...cl.map((m) => (open ? m.sx : m.cx))) + 12;
+            return (
+              <g key={key} className={`flow-cl${open ? " open" : ""}`} onMouseEnter={() => setHc(key)} onMouseLeave={() => { setHc(null); setTip(null); }}>
+                {/* zone de survol : couvre le paquet ouvert pour qu'il ne se referme pas en passant d'une icône à l'autre */}
+                <rect x={lo} y={cy - 13} width={hi - lo} height={26} fill="transparent" />
+                {cl.map((m, k) => {
+                  const px = open ? m.sx : m.cx, col = m.e.us ? ours : theirs;
+                  return (
+                    <g key={k} className="flow-o" style={{ transform: `translate(${px}px, ${cy}px)` }}
+                      onMouseEnter={() => show(px, cy, [{ c: col, t: `${mmss(m.e.t)} · ${objName(m.e)}` }, { t: m.e.us ? team : opp }])}>
+                      <circle r="9.5" fill="var(--pn)" stroke={col} strokeWidth="1.6" />
+                      <g transform="translate(-6.5 -6.5) scale(.54)"><Glyph k={m.e.k} sub={m.e.sub} /></g>
+                    </g>
+                  );
+                })}
+                {/* nombre d'objectifs dans le paquet, tant qu'il est replié */}
+                {!open && cl.length > 1 && (
+                  <g style={{ transform: `translate(${cl[cl.length - 1].cx + 8}px, ${cy - 8}px)` }} className="flow-n">
+                    <circle r="6.5" /><text textAnchor="middle" y="3">{cl.length}</text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
         </svg>
         {tip && (
           <div className="flow-tip" style={{ left: `${tip.x}%`, top: tip.y > 120 ? undefined : `${(tip.y / H) * 100}%`, bottom: tip.y > 120 ? `${100 - (tip.y / H) * 100}%` : undefined }}>

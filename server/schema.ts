@@ -92,6 +92,11 @@ create table if not exists password_resets (
   expires_at timestamptz not null,
   used_at    timestamptz
 );
+-- MVP désigné par le coach (en plus du MVP calculé) : pid d'un de nos joueurs, ou « e:pid » pour son vis-à-vis.
+alter table series add column if not exists mvp text not null default '';
+alter table games add column if not exists mvp text not null default '';
+-- Région op.gg de l'équipe (pour les liens vers les profils des joueurs).
+alter table team add column if not exists region text not null default 'euw';
 -- Déroulé de la partie (kills et objectifs horodatés), ajouté après la première version.
 alter table games add column if not exists events jsonb not null default '[]';
 

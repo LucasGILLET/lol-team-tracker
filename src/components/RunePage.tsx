@@ -40,9 +40,6 @@ export function RunePage({ p, title, onClose }: { p: Pick; title: string; onClos
           {row.map((rid) => <Rune key={rid} id={rid} big={i === 0 && label === "Principal"} />)}
         </div>
       )) : <p className="mut small">Détail indisponible.</p>}
-      <ul className="rp-names">
-        {rows.flat().filter((rid) => chosen.has(rid)).map((rid) => <li key={rid}>{runes[rid]?.name || rid}</li>)}
-      </ul>
     </div>
   );
 

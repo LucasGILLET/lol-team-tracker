@@ -41,7 +41,9 @@ export function Drawer({ open, tab, editId, onTab, onClose }: {
 type PF = Record<"champ" | "k" | "d" | "a" | "cs" | "g" | "gd15" | "gd25" | "sk" | "sd" | "dmg" | "vs" | "wp" | "wk" | "cw", string>;
 interface FG { key: number; win: boolean; side: Side; dur: string; bo: string; bt: string; rows: Record<string, { p: PF; e: PF }>; lcuGameId?: number | null; keep: Record<string, Pick | undefined>; events?: Game["events"];
   /** Niveau, sorts, runes, items, quête… éditables à la main (remplis par l'import). */
-  ext: Record<string, { p: Extras; e: Extras }> }
+  ext: Record<string, { p: Extras; e: Extras }>;
+  /** MVP de la game désigné par le coach. */
+  mvp: string }
 
 const emptyPF = (): PF => ({ champ: "", k: "0", d: "0", a: "0", cs: "0", g: "0", gd15: "", gd25: "", sk: "", sd: "", dmg: "", vs: "", wp: "", wk: "", cw: "" });
 const toPF = (p?: Pick): PF => p ? {
@@ -70,6 +72,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
   const [side, setSide] = useState<Side>(es?.side || "Blue");
   const [notes, setNotes] = useState(es?.notes || "");
   const [goal, setGoal] = useState(es?.goal || "");
+  const [mvp, setMvp] = useState(es?.mvp || "");
   // Objectif repris du créneau planifié (même jour, même adversaire) si on ne l'a pas saisi.
   const plannedGoal = S.planned.find((p) => p.date === date && p.opp.trim().toLowerCase() === opp.trim().toLowerCase())?.goal || "";
   const fromGame = (g?: Game, idx = 0): FG => {
@@ -86,7 +89,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
     const s0 = es?.side || side;
     return {
       key: gameKey++, win: g ? g.win : true, side: g?.side || (idx % 2 ? (s0 === "Blue" ? "Red" : "Blue") : s0),
-      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events, ext,
+      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events, ext, mvp: g?.mvp || "",
     };
   };
   const [games, setGames] = useState<FG[]>(() => (es ? es.games.map((g, i) => fromGame(g, i)) : [fromGame(undefined, 0)]));
@@ -131,11 +134,11 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs,
           ...(x ? fromExtras(x.e) : {}), ...(x?.e.cw.trim() ? { cw: +x.e.cw || 0 } : {}) });
       });
-      return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [] };
+      return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [], mvp: g.mvp };
     });
     const s: Series = {
       id: es?.id || "", kind: tournoi ? "tournoi" : "scrim", date, opp: opp.trim(), fmt: +fmt, patch: patch.trim(), side,
-      notes: notes.trim(), comp: tournoi ? comp.trim() : "", phase: tournoi ? phase.trim() : "", goal: (goal.trim() || plannedGoal).slice(0, 300), games: out,
+      notes: notes.trim(), comp: tournoi ? comp.trim() : "", phase: tournoi ? phase.trim() : "", goal: (goal.trim() || plannedGoal).slice(0, 300), mvp, games: out,
     };
     setBusy(true);
     try {
@@ -191,6 +194,11 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
             <select value={g.side} onChange={(e) => upd(i, (x) => ({ ...x, side: e.target.value as Side }))}><option value="Blue">Blue side</option><option value="Red">Red side</option></select>
             <input placeholder="Durée (ex. 32:15)" style={{ width: 150 }} value={g.dur} onChange={(e) => upd(i, (x) => ({ ...x, dur: e.target.value }))} />
             {g.lcuGameId ? <span className="fmt" title="Partie importée depuis le client">Import #{g.lcuGameId}</span> : null}
+            <select value={g.mvp} onChange={(e) => upd(i, (x) => ({ ...x, mvp: e.target.value }))} title="MVP de la game désigné par le coach">
+              <option value="">★ MVP coach : —</option>
+              {players.map((pl) => <option key={pl.id} value={pl.id}>★ {pl.name}</option>)}
+              {players.map((pl) => <option key={"e" + pl.id} value={"e:" + pl.id}>★ Adversaire face à {pl.name}</option>)}
+            </select>
             <button type="button" className="del" onClick={() => { if (games.length < 2) { alert("Garde au moins une game."); return; } setGames(games.filter((_, k) => k !== i)); }}>Supprimer cette game</button>
           </div>
           <div className="scroll">
@@ -250,7 +258,14 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         <input placeholder={plannedGoal ? `Objectif : ${plannedGoal} (repris du planning)` : "Objectif du scrim (ex. strong side top)"} style={{ flex: 1 }} maxLength={300}
           value={goal} onChange={(e) => setGoal(e.target.value)} />
       </div>
-      <div className="row"><input placeholder="Notes (optionnel)" style={{ flex: 1 }} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+      <div className="row">
+        <select value={mvp} onChange={(e) => setMvp(e.target.value)} title="MVP du BO désigné par le coach">
+          <option value="">★ MVP du BO (coach) : —</option>
+          {players.map((pl) => <option key={pl.id} value={pl.id}>★ {pl.name}</option>)}
+          {players.map((pl) => <option key={"e" + pl.id} value={"e:" + pl.id}>★ Adversaire face à {pl.name}</option>)}
+        </select>
+        <input placeholder="Notes (optionnel)" style={{ flex: 1 }} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </div>
       <div className="sbar">
         <button className="pri wide" disabled={busy} onClick={save}>{es ? "Enregistrer les modifications" : tournoi ? "Enregistrer le match" : "Enregistrer le scrim"}</button>
         {es && <button className="del" onClick={del}>{tournoi ? "Supprimer ce match" : "Supprimer ce scrim"}</button>}
@@ -409,6 +424,7 @@ function DisposForm() {
 function TeamForm() {
   const { S, reload, toast } = useApp();
   const [name, setName] = useState(S.team);
+  const [region, setRegion] = useState(S.region || "euw");
   const [pls, setPls] = useState(S.players.filter((p) => p.active).map((p) => ({ ...p })));
   const [busy, setBusy] = useState(false);
   useEffect(() => { setName(S.team); }, [S.team]);
@@ -416,7 +432,7 @@ function TeamForm() {
   const save = async () => {
     setBusy(true);
     try {
-      await api("PUT", "/api/team", { name, players: pls.map((p) => ({ id: p.id || undefined, name: p.name, role: p.role, riotId: p.riotId, active: true })) });
+      await api("PUT", "/api/team", { name, region, players: pls.map((p) => ({ id: p.id || undefined, name: p.name, role: p.role, riotId: p.riotId, active: true })) });
       await reload();
       toast("Équipe enregistrée.");
     } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
@@ -424,6 +440,13 @@ function TeamForm() {
   return (
     <>
       <div className="row"><b>Nom de l’équipe</b><input value={name} onChange={(e) => setName(e.target.value)} /></div>
+      <div className="row">
+        <b>Région</b>
+        <select value={region} onChange={(e) => setRegion(e.target.value)} title="Région utilisée pour les liens op.gg des joueurs">
+          {[["euw", "EUW"], ["eune", "EUNE"], ["na", "NA"], ["kr", "KR"], ["br", "BR"], ["lan", "LAN"], ["las", "LAS"], ["oce", "OCE"], ["tr", "TR"], ["ru", "RU"], ["jp", "JP"], ["me", "ME"], ["sg", "SG"], ["tw", "TW"], ["vn", "VN"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <span className="mut small">Pour les liens op.gg des profils joueurs.</span>
+      </div>
       <h2>Joueurs</h2>
       <p className="mut">Le Riot ID (ex. <code>Pseudo#EUW</code>) sert à reconnaître automatiquement chaque joueur lors de l’import des parties.</p>
       {pls.map((p, i) => (
