@@ -15,12 +15,12 @@ interface SumPlayer {
   participantId: number; name: string; team: 100 | 200; win: boolean; championId: number; champion: string; role: string | null;
   kills: number; deaths: number; assists: number; cs?: number; goldEarned?: number; damage?: number;
   visionScore?: number | null; wardsPlaced?: number | null; wardsKilled?: number | null; controlWards?: number | null;
-  spells?: (number | null)[]; roleBoundItem?: number | null; level?: number | null;
+  spells?: (number | null)[]; roleBoundItem?: number | null; level?: number | null; goldFrames?: number[];
   runes?: { keystone?: number | null; primary?: number | null; sub?: number | null; perks?: number[] } | null;
   goldDiffAt15?: number | null; goldDiffAt25?: number | null; soloKills?: number | null; soloDeaths?: number | null;
   finalItems?: { itemId: number }[]; build?: { time_ms: number; itemId: number }[];
 }
-interface SumEvent { t: number; type: string; team: number | null; killer?: number | null; victim?: number | null; sub?: string | null; lane?: string | null; tier?: string | null }
+interface SumEvent { t: number; type: string; team: number | null; killer?: number | null; victim?: number | null; assists?: (number | null)[]; sub?: string | null; lane?: string | null; tier?: string | null }
 interface Summary { gameId: number; me?: string; date: number; durationSec: number; patch?: string; bans?: Record<string, number[]>; players: SumPlayer[]; events?: SumEvent[] }
 
 /** Sorts d'invocateur et quête de rôle d'un joueur de l'export. */
@@ -37,7 +37,10 @@ function toEvents(evs: SumEvent[] | undefined, us: number): GameEvent[] {
   return (evs || []).flatMap((e): GameEvent[] => {
     if (e.team !== 100 && e.team !== 200) return [];
     const base = { t: Math.max(0, Math.round(e.t)), us: e.team === us };
-    if (e.type === "kill") return [{ ...base, k: "kill", a: champByKey(e.killer || 0) || undefined, b: champByKey(e.victim || 0) || undefined }];
+    if (e.type === "kill") {
+      const as = (e.assists || []).map((x) => champByKey(x || 0)).filter(Boolean);
+      return [{ ...base, k: "kill", a: champByKey(e.killer || 0) || undefined, b: champByKey(e.victim || 0) || undefined, ...(as.length ? { as } : {}) }];
+    }
     if (MONSTER[e.type]) return [{ ...base, k: MONSTER[e.type], ...(e.sub ? { sub: e.sub.replace(/_DRAGON$/, "") } : {}) }];
     if (e.type === "tower") return [{ ...base, k: "tower", sub: `${(e.lane || "").replace(/_LANE$/, "")}|${(e.tier || "").replace(/_TURRET$/, "")}` }];
     if (e.type === "inhib") return [{ ...base, k: "inhib", sub: (e.lane || "").replace(/_LANE$/, "") }];
@@ -146,6 +149,7 @@ export function ImportPage() {
         vs: p.visionScore ?? null, wp: p.wardsPlaced ?? null, wk: p.wardsKilled ?? null, cw: p.controlWards ?? null,
         ...spellsQuest(p),
         items: (p.finalItems || []).map((i) => i.itemId).slice(0, 8), ...(build ? { build } : {}),
+        ...(p.goldFrames?.length ? { gf: p.goldFrames.slice(0, 150) } : {}),
       });
       epicks.push(e ? {
         pid, champ: champ(e), k: e.kills, d: e.deaths, a: e.assists, cs: e.cs || 0, g: e.goldEarned || 0, vs: e.visionScore ?? null, cw: e.controlWards ?? null,
@@ -212,7 +216,7 @@ export function ImportPage() {
         const us = g.side === "Red" ? 200 : 100;
         const find = (c: string, team: number) => sm.players.find((p) => p.team === team && norm(champ(p)) === norm(c));
         // Build de fin de game : ajouté seulement s'il manque.
-        const withItems = (pk: Pick, sp: SumPlayer): Pick => {
+        const withItems = (pk: Pick, sp: SumPlayer, ours = false): Pick => {
           let out = pk;
           if (!pk.items?.length && sp.finalItems?.length) {
             filled++; changed = true;
@@ -224,6 +228,8 @@ export function ImportPage() {
           if (out.rq == null && sq.rq) { out = { ...out, rq: sq.rq }; filled++; changed = true; }
           if (!out.ru?.k && sq.ru) { out = { ...out, ru: sq.ru }; filled++; changed = true; }
           if (out.lv == null && sq.lv) { out = { ...out, lv: sq.lv }; filled++; changed = true; }
+          // or par minute : seulement pour nos joueurs (graphiques de répartition dans l'équipe)
+          if (ours && !out.gf?.length && sp.goldFrames?.length) { out = { ...out, gf: sp.goldFrames.slice(0, 150) }; filled++; changed = true; }
           return out;
         };
         const picks = g.picks.map((pk) => {
@@ -231,7 +237,7 @@ export function ImportPage() {
           if (!sp) return pk;
           const r = fill(pk, fromSum(sp), FIELDS);
           filled += r.n; if (r.n) changed = true;
-          return withItems(r.out, sp);
+          return withItems(r.out, sp, true);
         });
         const epicks = (g.epicks || []).map((pk) => {
           const sp = find(pk.champ, us === 100 ? 200 : 100);
@@ -243,6 +249,17 @@ export function ImportPage() {
         // Déroulé (kills, objectifs) : ajouté seulement s'il n'y en a pas encore.
         let events = g.events;
         if (!events?.length && sm.events?.length) { events = toEvents(sm.events, us); filled += events.length; changed = true; }
+        else if (events?.length && sm.events?.length) {
+          // Assistances des kills (participation par phase) : ajoutées aux kills existants, sans toucher au reste.
+          const src = toEvents(sm.events, us).filter((e) => e.k === "kill" && e.as?.length);
+          events = events.map((e) => {
+            if (e.k !== "kill" || e.as) return e;
+            const m = src.find((s) => s.t === e.t && s.a === e.a && s.b === e.b);
+            if (!m) return e;
+            filled++; changed = true;
+            return { ...e, as: m.as };
+          });
+        }
         return { ...g, picks, epicks, events };
       });
       if (changed) touched.push({ ...s, games });

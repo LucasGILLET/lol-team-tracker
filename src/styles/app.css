@@ -587,3 +587,14 @@ button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; fon
 .dn-b svg { width: 140px; height: 140px; }
 .dn-lg li { grid-template-columns: 10px minmax(70px, 1fr) 44px 44px; }
 .dn-lg b { text-align: right; }
+
+/* Répartition dans l'équipe (or au fil de la game, tableau par phase) */
+.flow.ts .flow-h .small { flex: 1 1 100%; }
+.gs { position: relative; margin: 4px 0 2px; }
+.gs svg { width: 100%; height: auto; display: block; }
+.ph-t { margin-top: 10px; font-variant-numeric: tabular-nums; }
+.ph-t th, .ph-t td { padding: 6px 8px; }
+.ph-t th.c { text-align: center; }
+.ph-t th[colspan] { color: var(--fg); font-size: 12.5px; border-bottom: 1px solid var(--bd); }
+.ph-c { text-align: center; font-weight: 700; background: rgba(57,135,229, calc(var(--a) * .55)); }
+.ph-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }

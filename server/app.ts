@@ -58,6 +58,7 @@ const PickZ = z.object({
     l: z.array(z.number().int().min(0).max(99999)).max(9).optional(),
   }).optional(),
   lv: z.number().int().min(0).max(30).nullable().optional(),
+  gf: z.array(z.number().int().min(0).max(200000)).max(150).optional(),
   items: z.array(z.number().int()).max(8).optional(),
   build: z.array(z.object({ t: num, id: z.number().int() })).max(80).optional(),
 });
@@ -79,6 +80,7 @@ const GameZ = z.object({
     a: z.string().max(40).optional(),
     b: z.string().max(40).optional(),
     sub: z.string().max(40).optional(),
+    as: z.array(z.string().max(40)).max(5).optional(),
   })).max(500).default([]),
 });
 const SeriesZ = z.object({

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "./lib/api";
 import { Ctx, roleAtLeast, ROLE_LABEL, type AppCtx, type DrTab } from "./lib/ctx";
-import { loadDD, loadItems, splash } from "./lib/dd";
+import { CHAMPS, loadDD, loadItems, splash } from "./lib/dd";
 import { byDate } from "./lib/format";
 import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
@@ -83,18 +83,36 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
     logout: async () => { try { await api("POST", "/api/logout"); } finally { onLogout(); } },
   }), [S, me, can, reload, toast, nav, onLogout]);
 
-  // Fonds d'ambiance de la v60 (onglet Scrims et pages joueur).
+  // Fonds d'ambiance de la v60 sur toutes les pages : motif hextech + illustration d'un champion.
   const { tab, sub } = route;
   useEffect(() => {
     const b = document.body;
     const onPl = !!S && tab === "stats" && !!sub && S.players.some((p) => p.id === sub);
-    b.classList.toggle("tb-scrim", tab === "scrims");
+    b.classList.add("tb-scrim");
     b.classList.toggle("tb-pl", onPl);
-    let u = "none";
-    if (S && tab === "scrims") { const L = [...S.scrims].sort((a, c) => byDate(c, a))[0]; const sp = L ? splashOf(S, L) : ""; if (sp) u = `url('${sp}')`; }
-    if (S && onPl) { const c = plBest(S, sub!); if (c) u = `url('${splash(c)}')`; }
-    b.style.setProperty("--pgsp", u);
+    if (!S) return;
+    // Champion le plus joué par l'équipe (scrims puis tournois)
+    const count: Record<string, number> = {};
+    [...S.scrims, ...S.tournois].forEach((s) => s.games.forEach((g) => g.picks.forEach((p) => { if (p.champ) count[p.champ] = (count[p.champ] || 0) + 1; })));
+    const top = Object.entries(count).sort((x, y) => y[1] - x[1]).map(([c]) => c);
+    // Sinon un champion au hasard, stable sur la journée (pas de changement à chaque clic)
+    const day = Math.floor(Date.now() / 864e5);
+    const pickOf = (list: string[], salt: number) => (list.length ? list[(day + salt) % list.length] : CHAMPS[(day + salt) % CHAMPS.length]);
+    const latest = (list: typeof S.scrims) => [...list].sort((x, c) => byDate(c, x))[0];
+    let c = "";
+    let sp = "";
+    if (tab === "scrims") { const L = latest(S.scrims); sp = L ? splashOf(S, L) : ""; }
+    else if (tab === "tournois") { const L = latest(S.tournois); sp = L ? splashOf(S, L) : ""; }
+    else if (onPl) c = plBest(S, sub!);
+    else if (tab === "home") c = top[0] || "";
+    else if (tab === "stats") c = top[1] || top[0] || "";
+    else if (tab === "import") c = pickOf(CHAMPS, 7);
+    else if (tab === "admin") c = pickOf(CHAMPS, 23);
+    if (!sp) sp = splash(c || pickOf(top.slice(0, 8), tab.length));
+    b.style.setProperty("--pgsp", `url('${sp}')`);
   }, [S, tab, sub]);
+  // Écrans de connexion : pas d'illustration de fond (la classe est retirée quand on quitte l'app).
+  useEffect(() => () => { document.body.classList.remove("tb-scrim", "tb-pl"); }, []);
   useEffect(() => {
     document.body.classList.toggle("dro", dr.open);
     if (!dr.open) return;

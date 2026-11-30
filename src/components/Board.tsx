@@ -4,11 +4,13 @@ import { useApp } from "../lib/ctx";
 import { fD, fT, gdc, gpch, res, spl } from "../lib/format";
 import { boData } from "../lib/stats";
 import { itemIcon, runeIcon, spellIcon, useItemNames, useRunes, useSpells } from "../lib/dd";
-import type { Pick, Series, Side } from "../lib/types";
+import type { Game, Pick, Series, Side } from "../lib/types";
 import { Badge, Portrait } from "./Champ";
 import { RoleIcon, Tkd } from "./icons";
 import { GameFlow } from "./GameFlow";
 import { RunePage } from "./RunePage";
+import { colorOf, GoldShareChart, PhaseTable, type PhaseRow } from "./Phases";
+import { goldShareByPhase, kpByPhase } from "../lib/phases";
 
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((t, x) => t + f(x), 0);
 const NOPICK: Pick = { pid: "", champ: "", k: 0, d: 0, a: 0, cs: 0, g: 0 };
@@ -121,6 +123,29 @@ function Half({ name, pid, p, t, rev, sd, dur, cmvp }: { name: string; pid?: str
   );
 }
 
+/** Qui prend l'or et qui participe aux kills, phase par phase (Early / Mid / Late). */
+function TeamShare({ g }: { g: Game }) {
+  const { S } = useApp();
+  const gold = goldShareByPhase(g), kp = kpByPhase(g);
+  if (!Object.keys(gold).length && !Object.keys(kp).length) return null;
+  const ids = S.players.filter((p) => p.active).map((p) => p.id);
+  const info: Record<string, { name: string; color: string }> = {};
+  g.picks.forEach((p, i) => { info[p.pid] = { name: S.players.find((x) => x.id === p.pid)?.name || "?", color: colorOf(ids, p.pid, i) }; });
+  const rows: PhaseRow[] = g.picks.map((p) => ({ key: p.pid, name: `${info[p.pid].name}${p.champ ? ` · ${p.champ}` : ""}`, color: info[p.pid].color, gold: gold[p.pid] || [null, null, null], kp: kp[p.pid] || [null, null, null] }));
+  return (
+    <div className="flow ts">
+      <div className="flow-h"><b>Répartition dans l’équipe</b><span className="mut small">Qui prend les ressources et qui participe aux kills, phase par phase</span></div>
+      {Object.keys(gold).length > 0 && (
+        <>
+          <GoldShareChart g={g} names={info} />
+          <div className="flow-lg">{g.picks.map((p) => <span key={p.pid}><i style={{ background: info[p.pid].color }} />{info[p.pid].name}</span>)}</div>
+        </>
+      )}
+      <PhaseTable rows={rows} />
+    </div>
+  );
+}
+
 const Bans = ({ list }: { list: string[] }) => <>{list.map((x, i) => <span key={i} className="ban" title={x}><Badge c={x} /></span>)}</>;
 
 export function GameBoard({ s, i }: { s: Series; i: number }) {
@@ -181,6 +206,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
         )}
       </div>
       <GameFlow g={g} team={S.team} opp={s.opp} />
+      <TeamShare g={g} />
     </div>
   );
 }

@@ -402,6 +402,8 @@ def export_game(lcu, game_id, args, dd, me_name):
             "runes": {"keystone": st.get("perk0"), "primary": st.get("perkPrimaryStyle"), "sub": st.get("perkSubStyle"),
                       "perks": [st.get(f"perk{i}") for i in range(6) if st.get(f"perk{i}")]},
             "roleBoundItem": st.get("roleBoundItem") or None,  # emplacement de la quête de rôle
+            # or total du joueur à chaque minute (graphique de répartition de l'or au fil de la game)
+            "goldFrames": [((f.get("participantFrames") or {}).get(str(pid)) or {}).get("totalGold") or 0 for f in frames],
             "build": [{"time_ms": t, "time": mmss(t), "itemId": i, "item": item_names.get(i)} for t, i in build],
             "finalItems": [{"itemId": i, "item": item_names.get(i)}
                            for i in (st.get(f"item{k}", 0) for k in range(7)) if i],

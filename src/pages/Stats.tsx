@@ -7,6 +7,8 @@ import { plBest, plRows, RD_AX, rdMean, type PlRow } from "../lib/stats";
 import { ROLES, type Game, type Pick, type TeamState } from "../lib/types";
 import { OppAvatar, PpImg } from "../components/Champ";
 import { DonutCard, PLAYER_COLORS } from "../components/Donut";
+import { colorOf, PhaseTable, type PhaseRow } from "../components/Phases";
+import { avgPhases, goldShareByPhase, kpByPhase } from "../lib/phases";
 import { RoleIcon, UiIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 
@@ -99,6 +101,7 @@ function TeamStats() {
         </div>
       </div>
       <ShareCharts />
+      <PhaseCard />
       <div className="pp-card" style={{ marginBottom: 14 }}>
         <h2>Adversaire</h2>
         <div className="pp-list">
@@ -169,20 +172,43 @@ function VisionCard() {
   );
 }
 
+/** Par phase de jeu (moyenne sur les scrims) : part de l'or gagné et participation aux kills. */
+function PhaseCard({ only }: { only?: string }) {
+  const { S, roster } = useApp();
+  const games = S.scrims.flatMap((s) => s.games);
+  const per = games.map((g) => ({ gold: goldShareByPhase(g), kp: kpByPhase(g) }));
+  if (!per.some((x) => Object.keys(x.gold).length || Object.keys(x.kp).length)) return null;
+  const list = only ? roster.filter((p) => p.id === only) : roster;
+  const ids = roster.map((p) => p.id);
+  const rows: PhaseRow[] = list.map((pl) => ({
+    key: pl.id, name: pl.name, color: colorOf(ids, pl.id, 0),
+    gold: avgPhases(per.map((x) => x.gold[pl.id]).filter(Boolean) as (number | null)[][]),
+    kp: avgPhases(per.map((x) => x.kp[pl.id]).filter(Boolean) as (number | null)[][]),
+  }));
+  return (
+    <div className="pp-card" style={{ marginBottom: 14 }}>
+      <h2>Par phase de jeu</h2>
+      <PhaseTable rows={rows} note="Moyennes sur les scrims où la donnée existe. Part de l’or : sur l’or gagné par l’équipe pendant la phase (20 % = part égale)." />
+    </div>
+  );
+}
+
 /** Répartition par joueur (camemberts) : dégâts, pinks, solo kills, solo morts. */
 function ShareCharts() {
   const { S, roster } = useApp();
-  const sumBy = (f: (p: Pick) => number | null | undefined) => roster.map((pl, i) => ({
-    key: pl.id, name: pl.name, color: PLAYER_COLORS[i % PLAYER_COLORS.length],
-    value: S.scrims.reduce((t, s) => t + s.games.reduce((u, g) => u + g.picks.filter((x) => x.pid === pl.id).reduce((w, x) => w + (f(x) || 0), 0), 0), 0),
-  }));
-  const k = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)} k` : nf(v));
+  // Moyenne par game de chaque joueur (sur les games où la donnée existe).
+  const avgBy = (f: (p: Pick) => number | null | undefined) => roster.map((pl, i) => {
+    const v = S.scrims.flatMap((s) => s.games.flatMap((g) => g.picks.filter((x) => x.pid === pl.id).map(f))).filter((x): x is number => x != null);
+    return { key: pl.id, name: pl.name, color: PLAYER_COLORS[i % PLAYER_COLORS.length], value: v.length ? v.reduce((a, c) => a + c, 0) / v.length : 0 };
+  });
+  const k = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace(".", ",")} k` : nf(Math.round(v)));
+  const d1 = (v: number) => v.toFixed(1).replace(".", ",");
   return (
     <div className="dn-g">
-      <DonutCard title="Part des dégâts" unit="dégâts aux champions" data={sumBy((x) => x.dmg)} fmt={k} />
-      <DonutCard title="Pinks achetées" unit="pinks" data={sumBy((x) => x.cw)} />
-      <DonutCard title="Solo kills" unit="solo kills" data={sumBy((x) => x.sk)} note="Kills obtenus sans aucune assistance." />
-      <DonutCard title="Solo morts" unit="solo morts" data={sumBy((x) => x.sd)} note="Morts face à un adversaire seul, sans assistance." />
+      <DonutCard title="Part des dégâts" unit="dégâts / game (équipe)" data={avgBy((x) => x.dmg)} fmt={k} note="Moyenne par game de chaque joueur." />
+      <DonutCard title="Pinks achetées" unit="pinks / game (équipe)" data={avgBy((x) => x.cw)} fmt={d1} note="Moyenne par game de chaque joueur." />
+      <DonutCard title="Solo kills" unit="solo kills / game (équipe)" data={avgBy((x) => x.sk)} fmt={d1} note="Moyenne par game. Kills obtenus sans aucune assistance." />
+      <DonutCard title="Solo morts" unit="solo morts / game (équipe)" data={avgBy((x) => x.sd)} fmt={d1} note="Moyenne par game. Morts face à un adversaire seul, sans assistance." />
     </div>
   );
 }
@@ -462,6 +488,7 @@ function PlayerStats({ pid }: { pid: string }) {
         {big("Wards posées", "#2dd4bf", "eye", wpA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
       </Modal>
+      <PhaseCard only={pid} />
       <div className="pp-two">
         <div className="pp-card">
           <h2>Champions joués</h2>
