@@ -51,6 +51,13 @@ const PickZ = z.object({
   vs: opt, wp: opt, wk: opt, cw: opt,
   sp: z.array(z.number().int().min(0).max(99999)).max(2).optional(),
   rq: z.number().int().min(0).max(999999).nullable().optional(),
+  ru: z.object({
+    k: z.number().int().min(0).max(99999).optional(),
+    p: z.number().int().min(0).max(99999).optional(),
+    s: z.number().int().min(0).max(99999).optional(),
+    l: z.array(z.number().int().min(0).max(99999)).max(9).optional(),
+  }).optional(),
+  lv: z.number().int().min(0).max(30).nullable().optional(),
   items: z.array(z.number().int()).max(8).optional(),
   build: z.array(z.object({ t: num, id: z.number().int() })).max(80).optional(),
 });

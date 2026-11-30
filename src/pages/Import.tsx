@@ -15,7 +15,8 @@ interface SumPlayer {
   participantId: number; name: string; team: 100 | 200; win: boolean; championId: number; champion: string; role: string | null;
   kills: number; deaths: number; assists: number; cs?: number; goldEarned?: number; damage?: number;
   visionScore?: number | null; wardsPlaced?: number | null; wardsKilled?: number | null; controlWards?: number | null;
-  spells?: (number | null)[]; roleBoundItem?: number | null;
+  spells?: (number | null)[]; roleBoundItem?: number | null; level?: number | null;
+  runes?: { keystone?: number | null; primary?: number | null; sub?: number | null; perks?: number[] } | null;
   goldDiffAt15?: number | null; goldDiffAt25?: number | null; soloKills?: number | null; soloDeaths?: number | null;
   finalItems?: { itemId: number }[]; build?: { time_ms: number; itemId: number }[];
 }
@@ -23,9 +24,11 @@ interface SumEvent { t: number; type: string; team: number | null; killer?: numb
 interface Summary { gameId: number; me?: string; date: number; durationSec: number; patch?: string; bans?: Record<string, number[]>; players: SumPlayer[]; events?: SumEvent[] }
 
 /** Sorts d'invocateur et quête de rôle d'un joueur de l'export. */
-function spellsQuest(p: SumPlayer): { sp?: number[]; rq?: number } {
+function spellsQuest(p: SumPlayer): { sp?: number[]; rq?: number; ru?: import("../lib/types").Pick["ru"]; lv?: number } {
   const sp = (p.spells || []).filter((x): x is number => typeof x === "number" && x > 0).slice(0, 2);
-  return { ...(sp.length ? { sp } : {}), ...(p.roleBoundItem ? { rq: p.roleBoundItem } : {}) };
+  const r = p.runes;
+  const ru = r && r.keystone ? { k: r.keystone, ...(r.primary ? { p: r.primary } : {}), ...(r.sub ? { s: r.sub } : {}), ...(r.perks?.length ? { l: r.perks.slice(0, 9) } : {}) } : undefined;
+  return { ...(sp.length ? { sp } : {}), ...(p.roleBoundItem ? { rq: p.roleBoundItem } : {}), ...(ru ? { ru } : {}), ...(p.level ? { lv: p.level } : {}) };
 }
 
 const MONSTER: Record<string, string> = { dragon: "dragon", baron_nashor: "baron", riftherald: "herald", horde: "grubs", atakhan: "atakhan" };
@@ -219,6 +222,8 @@ export function ImportPage() {
           const sq = spellsQuest(sp);
           if (!out.sp?.length && sq.sp) { out = { ...out, sp: sq.sp }; filled++; changed = true; }
           if (out.rq == null && sq.rq) { out = { ...out, rq: sq.rq }; filled++; changed = true; }
+          if (!out.ru?.k && sq.ru) { out = { ...out, ru: sq.ru }; filled++; changed = true; }
+          if (out.lv == null && sq.lv) { out = { ...out, lv: sq.lv }; filled++; changed = true; }
           return out;
         };
         const picks = g.picks.map((pk) => {
@@ -272,7 +277,7 @@ export function ImportPage() {
           <div className="refill">
             <div>
               <b>{refresh.length} partie(s) déjà importée(s)</b>
-              <span className="mut small">On peut y ajouter les données qui manquent (vision, builds, sorts, quêtes de rôle, déroulé des kills et objectifs…). Les valeurs existantes et tes corrections ne sont jamais écrasées.</span>
+              <span className="mut small">On peut y ajouter les données qui manquent (vision, builds, sorts, runes, quêtes de rôle, déroulé des kills et objectifs…). Les valeurs existantes et tes corrections ne sont jamais écrasées.</span>
             </div>
             <button className="pri" disabled={busy} onClick={fillKnown}>Compléter</button>
             <button onClick={() => setRefresh([])}>Ignorer</button>

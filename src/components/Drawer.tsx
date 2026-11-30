@@ -108,6 +108,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
       vs: nv(f.vs), wp: nv(f.wp), wk: nv(f.wk), cw: nv(f.cw),
       ...(extra?.items ? { items: extra.items } : {}), ...(extra?.build ? { build: extra.build } : {}),
       ...(extra?.sp ? { sp: extra.sp } : {}), ...(extra?.rq != null ? { rq: extra.rq } : {}),
+      ...(extra?.ru ? { ru: extra.ru } : {}), ...(extra?.lv != null ? { lv: extra.lv } : {}),
     });
     const isEmpty = (f: PF) => !f.champ.trim() && ["k", "d", "a", "cs", "g"].every((k) => !+f[k as keyof PF]);
     const out: Game[] = games.map((g) => {
@@ -119,7 +120,8 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         const e = toPick(pl.id, r.e);
         const ek = g.keep["e:" + pl.id];
         epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs, ...(ek?.items ? { items: ek.items } : {}),
-          ...(ek?.sp ? { sp: ek.sp } : {}), ...(ek?.rq != null ? { rq: ek.rq } : {}), ...(ek?.cw != null ? { cw: ek.cw } : {}) });
+          ...(ek?.sp ? { sp: ek.sp } : {}), ...(ek?.rq != null ? { rq: ek.rq } : {}), ...(ek?.cw != null ? { cw: ek.cw } : {}),
+          ...(ek?.ru ? { ru: ek.ru } : {}), ...(ek?.lv != null ? { lv: ek.lv } : {}) });
       });
       return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [] };
     });

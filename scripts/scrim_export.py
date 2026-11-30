@@ -397,6 +397,10 @@ def export_game(lcu, game_id, args, dd, me_name):
             "wardsKilled": st.get("wardsKilled"),
             "controlWards": st.get("visionWardsBoughtInGame"),
             "spells": [p.get("spell1Id"), p.get("spell2Id")],
+            "level": st.get("champLevel"),
+            # runes : clé de voûte (perk0), les 6 runes, arbre principal et arbre secondaire
+            "runes": {"keystone": st.get("perk0"), "primary": st.get("perkPrimaryStyle"), "sub": st.get("perkSubStyle"),
+                      "perks": [st.get(f"perk{i}") for i in range(6) if st.get(f"perk{i}")]},
             "roleBoundItem": st.get("roleBoundItem") or None,  # emplacement de la quête de rôle
             "build": [{"time_ms": t, "time": mmss(t), "itemId": i, "item": item_names.get(i)} for t, i in build],
             "finalItems": [{"itemId": i, "item": item_names.get(i)}

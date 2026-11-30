@@ -31,6 +31,10 @@ export interface Pick {
   sp?: number[];
   /** Emplacement de la quête de rôle (item « Quête… » en cours ou « Récompense… » obtenue). */
   rq?: number | null;
+  /** Runes : k = clé de voûte, p = arbre principal, s = arbre secondaire, l = les 6 runes. */
+  ru?: { k?: number; p?: number; s?: number; l?: number[] };
+  /** Niveau du champion en fin de partie. */
+  lv?: number | null;
   items?: number[];
   build?: { t: number; id: number }[];
 }

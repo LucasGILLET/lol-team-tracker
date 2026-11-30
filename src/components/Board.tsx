@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useApp } from "../lib/ctx";
 import { fD, fT, gdc, gpch, res, spl } from "../lib/format";
 import { boData } from "../lib/stats";
-import { itemIcon, spellIcon, useItemNames, useSpells } from "../lib/dd";
+import { itemIcon, runeIcon, spellIcon, useItemNames, useRunes, useSpells } from "../lib/dd";
 import type { Pick, Series, Side } from "../lib/types";
 import { Badge, Portrait } from "./Champ";
 import { RoleIcon, Tkd } from "./icons";
@@ -27,12 +27,40 @@ const TRINKETS = new Set([3340, 3363, 3364, 3330]);
 // (12xx « Récompense… », ou bottes / balise placées dans l'emplacement de rôle).
 const QUEST_PENDING = new Set([1200, 1201, 1202, 1203, 1204, 1222]);
 
-/** Bloc de fin de game : sorts d'invocateur | items + balise | quête de rôle. */
+/** Sorts d'invocateur (en colonne) et runes (clé de voûte + arbre secondaire), comme sur op.gg. */
+export function Loadout({ p }: { p: Pick }) {
+  const spells = useSpells();
+  const runes = useRunes();
+  if (!p.sp?.length && !p.ru?.k) return null;
+  const hide = (e: React.SyntheticEvent<HTMLImageElement>) => { e.currentTarget.style.visibility = "hidden"; };
+  const ks = p.ru?.k ? runes[p.ru.k] : undefined, sub = p.ru?.s ? runes[p.ru.s] : undefined, prim = p.ru?.p ? runes[p.ru.p] : undefined;
+  const runeTip = [
+    ks ? `Clé de voûte : ${ks.name}` : "",
+    (p.ru?.l || []).slice(1).map((id) => runes[id]?.name).filter(Boolean).join(", "),
+    [prim?.name, sub?.name].filter(Boolean).join(" + "),
+  ].filter(Boolean).join(" · ");
+  return (
+    <span className="lo">
+      <span className="lo-c">
+        {(p.sp || []).slice(0, 2).map((s, i) => spells[s]
+          ? <img key={i} className="lo-i" src={spellIcon(spells[s].id)} alt={spells[s].name} title={spells[s].name} loading="lazy" decoding="async" onError={hide} />
+          : <span key={i} className="lo-i" title={`Sort ${s}`} />)}
+      </span>
+      {p.ru?.k ? (
+        <span className="lo-c" title={runeTip}>
+          {ks ? <img className="lo-i ks" src={runeIcon(ks.icon)} alt={ks.name} loading="lazy" decoding="async" onError={hide} /> : <span className="lo-i ks" />}
+          {sub ? <img className="lo-i st" src={runeIcon(sub.icon)} alt={sub.name} loading="lazy" decoding="async" onError={hide} /> : <span className="lo-i st" />}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Items de fin de game, puis la balise (trinket) et la quête de rôle regroupées. */
 export function Build({ p }: { p: Pick }) {
   const names = useItemNames();
-  const spells = useSpells();
   const items = p.items || [];
-  if (!items.length && !p.sp?.length && !p.rq) return null;
+  if (!items.length && !p.rq) return null;
   const main = items.filter((i) => !TRINKETS.has(i)), tk = items.filter((i) => TRINKETS.has(i));
   const hide = (e: React.SyntheticEvent<HTMLImageElement>) => { e.currentTarget.style.visibility = "hidden"; };
   const Ic = ({ id, cls = "", title }: { id: number; cls?: string; title?: string }) => (
@@ -41,20 +69,19 @@ export function Build({ p }: { p: Pick }) {
   const done = p.rq ? !QUEST_PENDING.has(p.rq) : false;
   return (
     <span className="its">
-      {p.sp?.length ? (
-        <span className="its-g sps">
-          {p.sp.map((s, i) => spells[s]
-            ? <img key={i} className="itm sp" src={spellIcon(spells[s].id)} alt={spells[s].name} title={spells[s].name} loading="lazy" decoding="async" onError={hide} />
-            : <span key={i} className="itm sp" title={`Sort ${s}`} />)}
+      {main.slice(0, 6).map((id, i) => <Ic key={i} id={id} />)}
+      {/* Toujours 6 emplacements : les vides restent visibles, comme en jeu */}
+      {Array.from({ length: Math.max(0, 6 - main.length) }, (_, i) => <span key={"e" + i} className="itm slot0" aria-hidden="true" />)}
+      {(tk.length > 0 || !!p.rq) && (
+        <span className="its-g tkq">
+          {tk.map((id, i) => <Ic key={"t" + i} id={id} cls="tk" />)}
+          {p.rq ? (
+            <span className={`rq ${done ? "ok" : "wip"}`}>
+              <Ic id={p.rq} cls="rqi" title={`Quête de rôle ${done ? "terminée" : "en cours"} : ${names[p.rq] || p.rq}`} />
+            </span>
+          ) : null}
         </span>
-      ) : null}
-      {main.map((id, i) => <Ic key={i} id={id} />)}
-      {tk.map((id, i) => <Ic key={"t" + i} id={id} cls="tk" />)}
-      {p.rq ? (
-        <span className={`its-g rq ${done ? "ok" : "wip"}`}>
-          <Ic id={p.rq} cls="rqi" title={`Quête de rôle ${done ? "terminée" : "en cours"} : ${names[p.rq] || p.rq}`} />
-        </span>
-      ) : null}
+      )}
     </span>
   );
 }
@@ -63,11 +90,13 @@ function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p
   const kp = t ? Math.round((100 * (p.k + p.a)) / t) + "%" : "—";
   const sub = [kp + " KP", p.cs ? `${p.cs} CS${dur ? ` (${(p.cs / (dur / 60)).toFixed(1)}/min)` : ""}` : ""].filter(Boolean).join(" · ");
   const parts = [
-    <Portrait key="pt" c={p.champ} />,
+    <Portrait key="pt" c={p.champ} lv={p.lv} />,
+    <Loadout key="lo" p={p} />,
     <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{p.champ || "—"}</span></div>,
     <div key="kd" className="kd"><b>{p.k} / {p.d} / {p.a}</b><span>{sub}</span></div>,
   ];
-  const hasB = !!(p.items?.length || p.sp?.length || p.rq);
+  // Mise en page enrichie (grille explicite) dès qu'on a des items, des sorts ou des runes.
+  const hasB = !!(p.items?.length || p.sp?.length || p.rq || p.ru?.k);
   return (
     <div className={`hf${rev ? " r" : ""} s${sd === "Red" ? "R" : "B"}${hasB ? " wb" : ""}`}>
       {rev ? parts.reverse() : parts}

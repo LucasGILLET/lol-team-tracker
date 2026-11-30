@@ -33,7 +33,7 @@ export function Badge({ c }: { c: string }) {
 }
 
 /** Portrait rectangulaire du tableau de match. */
-export function Portrait({ c }: { c: string }) {
+export function Portrait({ c, lv }: { c: string; lv?: number | null }) {
   useDD();
   const [step, next] = useStep(c);
   if (!c) return <span className="pt" />;
@@ -43,6 +43,7 @@ export function Portrait({ c }: { c: string }) {
       {step > 1 ? <span className="ph" /> : (
         <img className="tile" src={step ? SQ(id) : TILE(id)} onError={next} loading="lazy" decoding="async" alt="" />
       )}
+      {lv ? <i className="lvl" title={`Niveau ${lv}`}>{lv}</i> : null}
     </span>
   );
 }

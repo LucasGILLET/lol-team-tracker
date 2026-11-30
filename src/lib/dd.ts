@@ -74,18 +74,34 @@ try {
   if (c && c.m) spells = c.m;
 } catch { /* pas de cache */ }
 
+// Runes et arbres de runes : identifiant -> { nom français, chemin de l'icône }
+let runes: Record<number, { name: string; icon: string }> = {};
+try {
+  const c = JSON.parse(localStorage.getItem("ddrunes") || "null");
+  if (c && c.m) runes = c.m;
+} catch { /* pas de cache */ }
+
 export async function loadItems() {
   try {
     const c = JSON.parse(localStorage.getItem("dditems") || "null");
     const s = JSON.parse(localStorage.getItem("ddspells") || "null");
-    if (c && c.t && Date.now() - c.t < 864e5 && s && s.m) return;
+    const r = JSON.parse(localStorage.getItem("ddrunes") || "null");
+    if (c && c.t && Date.now() - c.t < 864e5 && s && s.m && r && r.m) return;
   } catch { /* ignore */ }
   try {
     const v = st.v || (await (await fetch("https://ddragon.leagueoflegends.com/api/versions.json")).json())[0];
-    const [j, sj] = await Promise.all([
+    const [j, sj, rj] = await Promise.all([
       fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/fr_FR/item.json`).then((r) => r.json()),
       fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/fr_FR/summoner.json`).then((r) => r.json()),
+      fetch(`https://ddragon.leagueoflegends.com/cdn/${v}/data/fr_FR/runesReforged.json`).then((r) => r.json()),
     ]);
+    type RuneJ = { id: number; name: string; icon: string };
+    const rm: Record<number, { name: string; icon: string }> = {};
+    (rj as (RuneJ & { slots: { runes: RuneJ[] }[] })[]).forEach((st) => {
+      rm[st.id] = { name: st.name, icon: st.icon };
+      st.slots.forEach((sl) => sl.runes.forEach((r) => { rm[r.id] = { name: r.name, icon: r.icon }; }));
+    });
+    runes = rm;
     const m: Record<number, string> = {};
     Object.entries(j.data as Record<string, { name: string }>).forEach(([id, x]) => { m[+id] = x.name; });
     const sm: Record<number, { id: string; name: string }> = {};
@@ -95,12 +111,16 @@ export async function loadItems() {
     try {
       localStorage.setItem("dditems", JSON.stringify({ m, t: Date.now() }));
       localStorage.setItem("ddspells", JSON.stringify({ m: sm }));
+      localStorage.setItem("ddrunes", JSON.stringify({ m: rm }));
     } catch { /* ignore */ }
     itemSubs.forEach((f) => f());
   } catch { /* noms indisponibles : les icônes restent affichées */ }
 }
 export const useSpells = () =>
   useSyncExternalStore((f) => { itemSubs.add(f); return () => { itemSubs.delete(f); }; }, () => spells);
+export const useRunes = () =>
+  useSyncExternalStore((f) => { itemSubs.add(f); return () => { itemSubs.delete(f); }; }, () => runes);
+export const runeIcon = (path: string) => `https://ddragon.leagueoflegends.com/cdn/img/${path}`;
 export const spellIcon = (imgId: string) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/spell/${imgId}.png`;
 export const useItemNames = () =>
   useSyncExternalStore((f) => { itemSubs.add(f); return () => { itemSubs.delete(f); }; }, () => items);
