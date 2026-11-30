@@ -8,6 +8,7 @@ import type { Pick, Series, Side } from "../lib/types";
 import { Badge, Portrait } from "./Champ";
 import { RoleIcon, Tkd } from "./icons";
 import { GameFlow } from "./GameFlow";
+import { RunePage } from "./RunePage";
 
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((t, x) => t + f(x), 0);
 const NOPICK: Pick = { pid: "", champ: "", k: 0, d: 0, a: 0, cs: 0, g: 0 };
@@ -28,9 +29,10 @@ const TRINKETS = new Set([3340, 3363, 3364, 3330]);
 const QUEST_PENDING = new Set([1200, 1201, 1202, 1203, 1204, 1222]);
 
 /** Sorts d'invocateur (en colonne) et runes (clé de voûte + arbre secondaire), comme sur op.gg. */
-export function Loadout({ p }: { p: Pick }) {
+export function Loadout({ p, title }: { p: Pick; title: string }) {
   const spells = useSpells();
   const runes = useRunes();
+  const [open, setOpen] = useState(false);
   if (!p.sp?.length && !p.ru?.k) return null;
   const hide = (e: React.SyntheticEvent<HTMLImageElement>) => { e.currentTarget.style.visibility = "hidden"; };
   const ks = p.ru?.k ? runes[p.ru.k] : undefined, sub = p.ru?.s ? runes[p.ru.s] : undefined, prim = p.ru?.p ? runes[p.ru.p] : undefined;
@@ -47,11 +49,12 @@ export function Loadout({ p }: { p: Pick }) {
           : <span key={i} className="lo-i" title={`Sort ${s}`} />)}
       </span>
       {p.ru?.k ? (
-        <span className="lo-c" title={runeTip}>
+        <button type="button" className="lo-c lo-btn" title={`${runeTip} · cliquer pour voir la page complète`} aria-label="Voir la page de runes" onClick={() => setOpen(true)}>
           {ks ? <img className="lo-i ks" src={runeIcon(ks.icon)} alt={ks.name} loading="lazy" decoding="async" onError={hide} /> : <span className="lo-i ks" />}
           {sub ? <img className="lo-i st" src={runeIcon(sub.icon)} alt={sub.name} loading="lazy" decoding="async" onError={hide} /> : <span className="lo-i st" />}
-        </span>
+        </button>
       ) : null}
+      {open && <RunePage p={p} title={title} onClose={() => setOpen(false)} />}
     </span>
   );
 }
@@ -91,7 +94,7 @@ function Half({ name, pid, p, t, rev, sd, dur }: { name: string; pid?: string; p
   const sub = [kp + " KP", p.cs ? `${p.cs} CS${dur ? ` (${(p.cs / (dur / 60)).toFixed(1)}/min)` : ""}` : ""].filter(Boolean).join(" · ");
   const parts = [
     <Portrait key="pt" c={p.champ} lv={p.lv} />,
-    <Loadout key="lo" p={p} />,
+    <Loadout key="lo" p={p} title={`${name} · ${p.champ || "?"}`} />,
     <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{p.champ || "—"}</span></div>,
     <div key="kd" className="kd"><b>{p.k} / {p.d} / {p.a}</b><span>{sub}</span></div>,
   ];
@@ -212,8 +215,8 @@ export function BoardAll({ s }: { s: Series }) {
 }
 
 /** Onglets Game 1 / Game 2 / … / Résumé d'une série. */
-export function Boards({ s }: { s: Series }) {
-  const [cur, setCur] = useState<number | "all">(0);
+export function Boards({ s, initial }: { s: Series; initial?: number }) {
+  const [cur, setCur] = useState<number | "all">(initial ?? 0);
   const n = s.games.length;
   const c = cur === "all" ? (n > 1 ? "all" : 0) : Math.min(cur, n - 1);
   return (

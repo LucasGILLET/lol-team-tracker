@@ -6,6 +6,7 @@ import { DAYS, fT, fmtOf, isoD, pT, SLOTS } from "../lib/format";
 import { canonChamp } from "../lib/dd";
 import { ROLES, type Game, type Pick, type Planned, type Player, type Series, type Side } from "../lib/types";
 import { ChampInput } from "./ChampInput";
+import { EventsEditor, fromExtras, PlayerExtrasEditor, toExtras, type Extras } from "./GameExtras";
 import { RoleIcon } from "./icons";
 
 const ST = ["—", "✓", "~", "✗"];
@@ -38,7 +39,9 @@ export function Drawer({ open, tab, editId, onTab, onClose }: {
 
 // ------------------------------------------------------------------ scrim / tournoi
 type PF = Record<"champ" | "k" | "d" | "a" | "cs" | "g" | "gd15" | "gd25" | "sk" | "sd" | "dmg" | "vs" | "wp" | "wk" | "cw", string>;
-interface FG { key: number; win: boolean; side: Side; dur: string; bo: string; bt: string; rows: Record<string, { p: PF; e: PF }>; lcuGameId?: number | null; keep: Record<string, Pick | undefined>; events?: Game["events"] }
+interface FG { key: number; win: boolean; side: Side; dur: string; bo: string; bt: string; rows: Record<string, { p: PF; e: PF }>; lcuGameId?: number | null; keep: Record<string, Pick | undefined>; events?: Game["events"];
+  /** Niveau, sorts, runes, items, quête… éditables à la main (remplis par l'import). */
+  ext: Record<string, { p: Extras; e: Extras }> }
 
 const emptyPF = (): PF => ({ champ: "", k: "0", d: "0", a: "0", cs: "0", g: "0", gd15: "", gd25: "", sk: "", sd: "", dmg: "", vs: "", wp: "", wk: "", cw: "" });
 const toPF = (p?: Pick): PF => p ? {
@@ -72,19 +75,26 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
   const fromGame = (g?: Game, idx = 0): FG => {
     const rows: FG["rows"] = {};
     const keep: FG["keep"] = {};
+    const ext: FG["ext"] = {};
     players.forEach((pl) => {
       const j = g ? g.picks.findIndex((x) => x.pid === pl.id) : -1;
-      rows[pl.id] = { p: toPF(j >= 0 ? g!.picks[j] : undefined), e: toPF(j >= 0 ? (g!.epicks || [])[j] : undefined) };
-      if (j >= 0) { keep[pl.id] = g!.picks[j]; keep["e:" + pl.id] = (g!.epicks || [])[j]; }
+      const pk = j >= 0 ? g!.picks[j] : undefined, ek = j >= 0 ? (g!.epicks || [])[j] : undefined;
+      rows[pl.id] = { p: toPF(pk), e: toPF(ek) };
+      ext[pl.id] = { p: toExtras(pk), e: toExtras(ek) };
+      if (j >= 0) { keep[pl.id] = pk; keep["e:" + pl.id] = ek; }
     });
     const s0 = es?.side || side;
     return {
       key: gameKey++, win: g ? g.win : true, side: g?.side || (idx % 2 ? (s0 === "Blue" ? "Red" : "Blue") : s0),
-      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events,
+      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events, ext,
     };
   };
   const [games, setGames] = useState<FG[]>(() => (es ? es.games.map((g, i) => fromGame(g, i)) : [fromGame(undefined, 0)]));
   const [busy, setBusy] = useState(false);
+  const [detail, setDetail] = useState<Set<string>>(new Set());
+  const toggleDetail = (k: string) => setDetail((d) => { const n = new Set(d); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const setExt = (i: number, pid: string, who: "p" | "e", v: Extras) =>
+    upd(i, (g) => ({ ...g, ext: { ...g.ext, [pid]: { ...g.ext[pid], [who]: v } } }));
   const opps = [...new Set(coll.map((s) => s.opp))];
   const comps = [...new Set(S.tournois.map((s) => s.comp).filter(Boolean))];
   const phases = [...new Set(S.tournois.map((s) => s.phase).filter(Boolean))];
@@ -102,13 +112,12 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
     if (!opp.trim()) { alert("Indique l’adversaire."); return; }
     const num = (v: string) => +v || 0;
     const nv = (v: string) => (v.trim() === "" ? null : +v);
-    const toPick = (pid: string, f: PF, extra?: Pick): Pick => ({
+    const toPick = (pid: string, f: PF, extra?: Pick, x?: Extras): Pick => ({
       pid, champ: f.champ.trim() ? canonChamp(f.champ) : "", k: num(f.k), d: num(f.d), a: num(f.a), cs: num(f.cs), g: num(f.g),
       gd15: nv(f.gd15), gd25: nv(f.gd25), sk: nv(f.sk), sd: nv(f.sd), dmg: nv(f.dmg),
       vs: nv(f.vs), wp: nv(f.wp), wk: nv(f.wk), cw: nv(f.cw),
-      ...(extra?.items ? { items: extra.items } : {}), ...(extra?.build ? { build: extra.build } : {}),
-      ...(extra?.sp ? { sp: extra.sp } : {}), ...(extra?.rq != null ? { rq: extra.rq } : {}),
-      ...(extra?.ru ? { ru: extra.ru } : {}), ...(extra?.lv != null ? { lv: extra.lv } : {}),
+      ...(extra?.build ? { build: extra.build } : {}),
+      ...(x ? fromExtras(x) : {}),
     });
     const isEmpty = (f: PF) => !f.champ.trim() && ["k", "d", "a", "cs", "g"].every((k) => !+f[k as keyof PF]);
     const out: Game[] = games.map((g) => {
@@ -116,12 +125,11 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
       players.forEach((pl) => {
         const r = g.rows[pl.id];
         if (!r || (isEmpty(r.p) && isEmpty(r.e))) return;
-        picks.push(toPick(pl.id, r.p, g.keep[pl.id]));
+        const x = g.ext[pl.id];
+        picks.push(toPick(pl.id, r.p, g.keep[pl.id], x?.p));
         const e = toPick(pl.id, r.e);
-        const ek = g.keep["e:" + pl.id];
-        epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs, ...(ek?.items ? { items: ek.items } : {}),
-          ...(ek?.sp ? { sp: ek.sp } : {}), ...(ek?.rq != null ? { rq: ek.rq } : {}), ...(ek?.cw != null ? { cw: ek.cw } : {}),
-          ...(ek?.ru ? { ru: ek.ru } : {}), ...(ek?.lv != null ? { lv: ek.lv } : {}) });
+        epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs,
+          ...(x ? fromExtras(x.e) : {}), ...(x?.e.cw.trim() ? { cw: +x.e.cw || 0 } : {}) });
       });
       return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [] };
     });
@@ -191,7 +199,11 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
                 <tr><th>Notre équipe</th><th>Champion</th><th>K</th><th>D</th><th>A</th><th>CS</th><th>Or</th><th>GD@15</th><th>GD@25</th><th>Solo K</th><th>Solo D</th><th>Dégâts</th><th>Vision</th><th>Wards</th><th>W. détr.</th><th>Pinks</th><th className="vs" /><th>Champion adverse</th><th>K</th><th>D</th><th>A</th><th>CS</th><th>Or</th><th>Vision</th></tr>
                 {players.map((pl) => (
                   <tr key={pl.id}>
-                    <td>{pl.name} <span className="mut"><RoleIcon role={pl.role} /></span></td>
+                    <td>
+                      {pl.name} <span className="mut"><RoleIcon role={pl.role} /></span>
+                      <button type="button" className={`xd-b${detail.has(g.key + ":" + pl.id) ? " on" : ""}`} title="Niveau, sorts, runes, items, quête de rôle"
+                        onClick={() => toggleDetail(g.key + ":" + pl.id)}>Détails</button>
+                    </td>
                     <td><ChampInput value={g.rows[pl.id].p.champ} onChange={(v) => setCell(i, pl.id, "p", "champ", v)} /></td>
                     {numIn(i, pl.id, "p", "k", "n", { min: 0 })}{numIn(i, pl.id, "p", "d", "n", { min: 0 })}{numIn(i, pl.id, "p", "a", "n", { min: 0 })}
                     {numIn(i, pl.id, "p", "cs", "n cs", { min: 0, title: "CS" })}{numIn(i, pl.id, "p", "g", "n g", { min: 0, step: 100, title: "Gold total" })}
@@ -214,10 +226,23 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
               </tbody>
             </table>
           </div>
+          {players.filter((pl) => detail.has(g.key + ":" + pl.id)).map((pl) => (
+            <div className="xd" key={pl.id}>
+              <PlayerExtrasEditor label={pl.name} champ={g.rows[pl.id].p.champ} value={g.ext[pl.id].p} onChange={(v) => setExt(i, pl.id, "p", v)} />
+              <PlayerExtrasEditor label="Adversaire" enemy champ={g.rows[pl.id].e.champ} value={g.ext[pl.id].e} onChange={(v) => setExt(i, pl.id, "e", v)} />
+              <button type="button" className="xd-x" onClick={() => toggleDetail(g.key + ":" + pl.id)}>Fermer</button>
+            </div>
+          ))}
           <div className="row" style={{ marginTop: 8 }}>
             <ChampInput multi className="bo" value={g.bo} onChange={(v) => upd(i, (x) => ({ ...x, bo: v }))} placeholder="Nos bans (séparés par des virgules)" style={{ flex: 1, minWidth: 220 }} />
             <ChampInput multi className="bt" value={g.bt} onChange={(v) => upd(i, (x) => ({ ...x, bt: v }))} placeholder="Bans adverses" style={{ flex: 1, minWidth: 220 }} />
           </div>
+          <details className="ev-w">
+            <summary>Déroulé de la partie : kills et objectifs ({(g.events || []).length})</summary>
+            <EventsEditor events={g.events || []} onChange={(ev) => upd(i, (x) => ({ ...x, events: ev }))}
+              champsUs={players.map((pl) => g.rows[pl.id].p.champ).filter(Boolean).map(canonChamp)}
+              champsThem={players.map((pl) => g.rows[pl.id].e.champ).filter(Boolean).map(canonChamp)} />
+          </details>
         </div>
       ))}
       <div className="row"><button onClick={() => setGames([...games, fromGame(undefined, games.length)])}>+ Ajouter une game</button></div>

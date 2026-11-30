@@ -125,10 +125,10 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <button className="who" title="Mon compte" onClick={() => ctx.openDr("compte")}>{me.name}<small>{ROLE_LABEL[me.role]}</small></button>
       </header>
       <main id="app">
-        <div className="page" key={cur + (cur === "stats" ? sub || "" : "")}>
+        <div className="page" key={cur + (sub || "")}>
           {cur === "home" && <Home />}
-          {cur === "scrims" && <Scrims />}
-          {cur === "tournois" && <Tournois />}
+          {cur === "scrims" && <Scrims focus={sub} />}
+          {cur === "tournois" && <Tournois focus={sub} />}
           {cur === "stats" && <Stats sub={sub} />}
           {cur === "import" && <ImportPage />}
           {cur === "admin" && <Admin />}

@@ -286,7 +286,7 @@ function Modal({ open, onClose, title, sub, children }: { open: boolean; onClose
 }
 
 function PlayerStats({ pid }: { pid: string }) {
-  const { S } = useApp();
+  const { S, nav } = useApp();
   const [modal, setModal] = useState<null | "gdm" | "gom" | "skm" | "vsm">(null);
   const close = () => setModal(null);
   const pl = S.players.find((x) => x.id === pid)!;
@@ -457,7 +457,9 @@ function PlayerStats({ pid }: { pid: string }) {
           const gdv = x.e && x.p.g > 0 && x.e.g > 0 ? x.p.g - x.e.g : null, k = x.p;
           const patch = gpch(x.s, x.g);
           return (
-            <div className="pp-g" key={i}>
+            <div className="pp-g clk" key={i} role="link" tabIndex={0} title="Voir cette game"
+              onClick={() => { nav(x.s.kind === "tournoi" ? "tournois" : "scrims", `${x.s.id}:${x.gi}`); window.scrollTo(0, 0); }}
+              onKeyDown={(e) => { if (e.key === "Enter") nav(x.s.kind === "tournoi" ? "tournois" : "scrims", `${x.s.id}:${x.gi}`); }}>
               <i className={`pp-st ${x.win ? "w" : ""}`} />
               <PpImg c={k.champ} w={56} h={56} />
               <div className="pp-name">

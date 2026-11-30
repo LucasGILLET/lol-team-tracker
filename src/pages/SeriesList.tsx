@@ -1,5 +1,5 @@
 /** Listes Scrims et Tournois / Ligue (séries dépliables), portées de la v60. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { byDate, fd, fmtOf, pct, res, spch } from "../lib/format";
 import type { Series } from "../lib/types";
@@ -19,12 +19,20 @@ const PatchTag = ({ s }: { s: Series }) => {
   return p.length ? <span className="fmt pch" title="Patch">Patch {p.join(" / ")}</span> : null;
 };
 
-function SeriesItem({ s, open, onToggle, tournoi }: { s: Series; open: boolean; onToggle: (o: boolean) => void; tournoi?: boolean }) {
+function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boolean; onToggle: (o: boolean) => void; tournoi?: boolean; game?: number }) {
   const { can, openDr } = useApp();
   const r = res(s);
   const [seen, setSeen] = useState(open);
+  const ref = useRef<HTMLDetailsElement>(null);
+  // Arrivée depuis l'historique d'un joueur : on fait défiler jusqu'à la série ciblée.
+  useEffect(() => {
+    if (game == null || !ref.current) return;
+    const el = ref.current;
+    const t = setTimeout(() => { window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 120, behavior: "smooth" }); el.classList.add("focus"); }, 80);
+    return () => clearTimeout(t);
+  }, [game]);
   return (
-    <details className={`sc2${tournoi ? " t" : r.win ? " sw" : r.draw ? "" : " sl"}`} open={open}
+    <details ref={ref} className={`sc2${tournoi ? " t" : r.win ? " sw" : r.draw ? "" : " sl"}`} open={open}
       onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; if (o) setSeen(true); onToggle(o); }}>
       <summary>
         <span className="mut">{fd(s.date)}</span>
@@ -39,13 +47,20 @@ function SeriesItem({ s, open, onToggle, tournoi }: { s: Series; open: boolean; 
       </summary>
       {s.goal ? <p className="sgoal"><b>Objectif</b>{s.goal}</p> : null}
       {s.notes ? <p className="mut">{s.notes}</p> : null}
-      <div className="lz">{(open || seen) && <Boards s={s} />}</div>
+      <div className="lz">{(open || seen) && <Boards s={s} initial={game} />}</div>
     </details>
   );
 }
 
-function useOpenIds() {
-  const [ids, setIds] = useState<Set<string> | null>(null);
+/** Cible « idSérie:indexGame » transmise dans l'adresse (#/scrims/…). */
+const parseFocus = (focus?: string) => {
+  if (!focus) return null;
+  const k = focus.lastIndexOf(":");
+  return k > 0 ? { id: focus.slice(0, k), game: Number(focus.slice(k + 1)) || 0 } : { id: focus, game: 0 };
+};
+
+function useOpenIds(focusId?: string) {
+  const [ids, setIds] = useState<Set<string> | null>(focusId ? new Set([focusId]) : null);
   const isOpen = (s: Series, i: number) => (ids ? ids.has(s.id) : i === 0);
   const toggle = (list: Series[], s: Series, o: boolean) => {
     const base = ids || new Set(list.length ? [list[0].id] : []);
@@ -56,10 +71,11 @@ function useOpenIds() {
   return { isOpen, toggle };
 }
 
-export function Scrims() {
+export function Scrims({ focus }: { focus?: string }) {
   const { S, can, openDr } = useApp();
   const [filt, setFilt] = useState("");
-  const { isOpen, toggle } = useOpenIds();
+  const fo = parseFocus(focus);
+  const { isOpen, toggle } = useOpenIds(fo?.id);
   const opps = [...new Set(S.scrims.map((s) => s.opp))].sort();
   const f = opps.includes(filt) ? filt : "";
   const list = S.scrims.filter((s) => !f || s.opp === f).sort((a, b) => byDate(b, a));
@@ -73,15 +89,16 @@ export function Scrims() {
         </select>
         {can("coach") && <button className="pri" onClick={() => openDr("scrim")}>+ Saisir un scrim</button>}
       </div>
-      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} />) : <EmptyScrims />}
+      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />) : <EmptyScrims />}
     </>
   );
 }
 
-export function Tournois() {
+export function Tournois({ focus }: { focus?: string }) {
   const { S, can, openDr } = useApp();
   const [filtC, setFiltC] = useState("");
-  const { isOpen, toggle } = useOpenIds();
+  const fo = parseFocus(focus);
+  const { isOpen, toggle } = useOpenIds(fo?.id);
   const T = S.tournois;
   const cn = (s: Series) => s.comp || "Sans compétition";
   const comps = [...new Set(T.map(cn))].sort();
@@ -116,7 +133,7 @@ export function Tournois() {
           })}
         </div>
       )}
-      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} tournoi open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} />) : (
+      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} tournoi open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />) : (
         <div className="pn empty">Aucun match de tournoi ou de ligue enregistré pour l’instant.
           {can("coach") && <button className="pri" onClick={() => openDr("tournoi")}>Saisir un match</button>}
         </div>
