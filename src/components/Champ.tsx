@@ -11,7 +11,8 @@ function useStep(c: string | undefined): [number, () => void] {
 }
 
 const SQ = (id: string) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/champion/${id}.png`;
-const CENTER = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${id}_0.jpg`;
+// Recadrage carré (~40 Ko) : bien plus léger que l'illustration 1280×720 (~100 Ko) pour les petits portraits.
+const TILE = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/tiles/${id}_0.jpg`;
 const LOADING = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${id}_0.jpg`;
 
 export function Letters({ c }: { c: string }) {
@@ -40,7 +41,7 @@ export function Portrait({ c }: { c: string }) {
   return (
     <span className="pt">
       {step > 1 ? <span className="ph" /> : (
-        <img src={step ? SQ(id) : CENTER(id)} onError={next} loading="lazy" decoding="async" alt="" />
+        <img className="tile" src={step ? SQ(id) : TILE(id)} onError={next} loading="lazy" decoding="async" alt="" />
       )}
     </span>
   );
@@ -55,7 +56,7 @@ export function PpImg({ c, w, h }: { c?: string; w: number; h: number }) {
   return (
     <span className="pp-img" style={{ width: w, height: h }}>
       {step > 1 ? <span className="ph" /> : (
-        <img src={step ? SQ(id) : CENTER(id)} onError={next} loading="lazy" decoding="async" alt="" />
+        <img className="tile" src={step ? SQ(id) : TILE(id)} onError={next} loading="lazy" decoding="async" alt="" />
       )}
     </span>
   );

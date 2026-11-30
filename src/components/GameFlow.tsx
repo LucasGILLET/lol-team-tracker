@@ -2,7 +2,7 @@
  * Déroulé d'une game : kills par minute (nous au-dessus de l'axe, adversaire en dessous)
  * et objectifs pris par chaque équipe (dragons, larves, Héraut, Baron, tourelles, inhibiteurs).
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game, GameEvent } from "../lib/types";
 
 const BLUE = "#3d6df2", RED = "#e5484d";
@@ -42,6 +42,16 @@ interface Tip { x: number; y: number; lines: { c?: string; t: string }[] }
 
 export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string }) {
   const [tip, setTip] = useState<Tip | null>(null);
+  // Largeur réelle du graphique : il est dessiné à la taille de l'écran, pour garder textes et icônes lisibles sur téléphone.
+  const box = useRef<HTMLDivElement>(null);
+  const [cw, setCw] = useState(720);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setCw(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const evs = g.events || [];
   if (!evs.length) return null;
   const ours = g.side === "Red" ? RED : BLUE, theirs = g.side === "Red" ? BLUE : RED;
@@ -60,7 +70,7 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
   const objs = evs.filter((e) => e.k !== "kill").sort((a, b) => a.t - b.t);
 
   // Géométrie (viewBox)
-  const W = 720, L = 30, R = 10, PW = W - L - R, bw = PW / N;
+  const W = Math.max(300, Math.min(cw || 720, 1100)), L = 26, R = 10, PW = W - L - R, bw = PW / N;
   const OBJ_US = 15, TOP = 36, AX = 104, BOT = 172, OBJ_THEM = 193, H = 226;
   const hy = (AX - TOP) / maxK;
   const x = (t: number) => L + (t / 60) * bw;
@@ -95,7 +105,7 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
         <span className="flow-k"><i style={{ background: ours }} />{tot(true)}<span className="mut">–</span>{tot(false)}<i style={{ background: theirs }} /> kills</span>
         {peak.n > 0 && <span className="flow-p">Pic d’action : {peak.m}–{Math.min(N, peak.m + 3)} min · {peak.n} kills</span>}
       </div>
-      <div className="flow-c" onMouseLeave={() => setTip(null)}>
+      <div className="flow-c" ref={box} onMouseLeave={() => setTip(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Kills par minute : ${team} ${tot(true)}, ${opp} ${tot(false)}`}>
           {peak.n > 1 && <rect x={L + peak.m * bw} y={TOP - 6} width={Math.min(3, N - peak.m) * bw} height={BOT - TOP + 12} rx="6" className="flow-peak" />}
           {ticks.map((m) => (

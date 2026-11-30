@@ -147,7 +147,7 @@ export function BoardAll({ s }: { s: Series }) {
     const parts = [
       <div key="cs" className="cstrip">{L.map((x) => <span key={x.gi} title={`Game ${x.gi + 1} · ${x[key].champ || "—"}`}><Portrait c={x[key].champ} /></span>)}</div>,
       <div key="nm" className="nm">{nameEl}<span>{best ? <i className="mvp">MVP</i> : null}<em className="ng">{L.length} game{L.length > 1 ? "s" : ""}</em></span></div>,
-      <div key="kd" className="kd"><b>{A.k} / {A.d} / {A.a}</b><span>{["KDA " + A.kda.toFixed(2), A.kp != null ? A.kp + "% KP" : "", A.cspm ? A.cspm.toFixed(1) + " CS/min" : "", A.vspm != null ? A.vspm.toFixed(1) + " vision/min" : ""].filter(Boolean).join(" · ")}</span></div>,
+      <div key="kd" className="kd"><b>{A.k} / {A.d} / {A.a}</b><span>{["KDA " + A.kda.toFixed(2), A.kp != null ? A.kp + "% KP" : "", A.cspm ? A.cspm.toFixed(1) + " CS/min" : ""].filter(Boolean).join(" · ")}</span></div>,
     ];
     return (
       <div className={`hf sm${rev ? " r" : ""}${best ? " best" : ""}`} title={best ? `Meilleur joueur du BO (score ${Math.round(100 * best)}/100)` : undefined}>

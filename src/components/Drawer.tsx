@@ -62,7 +62,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
   const [opp, setOpp] = useState(es?.opp || "");
   const [comp, setComp] = useState(es?.comp || "");
   const [phase, setPhase] = useState(es?.phase || "");
-  const [fmt, setFmt] = useState(String(es ? fmtOf(es) : tournoi ? 1 : 3));
+  const [fmt, setFmt] = useState(String(es ? fmtOf(es) : 3));
   const [patch, setPatch] = useState(es?.patch || es?.games.find((g) => g.patch)?.patch || "");
   const [side, setSide] = useState<Side>(es?.side || "Blue");
   const [notes, setNotes] = useState(es?.notes || "");
@@ -164,7 +164,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
           <datalist id="phases">{phases.map((o) => <option key={o} value={o} />)}</datalist>
         </>}
         <select value={fmt} onChange={(e) => setFmt(e.target.value)}>
-          {tournoi && <option value="1">BO1</option>}<option value="3">BO3</option><option value="5">BO5</option>
+          <option value="1">BO1</option><option value="3">BO3</option><option value="5">BO5</option>
         </select>
         <input placeholder="Patch (ex. 15.24)" autoComplete="off" style={{ width: 150 }} title="Patch du BO : appliqué à toutes les games" value={patch} onChange={(e) => setPatch(e.target.value)} />
         <select value={side} onChange={(e) => setSide(e.target.value as Side)}>
@@ -237,7 +237,7 @@ function PlanForm({ editId }: { editId: string | null }) {
   const { S, reload, toast } = useApp();
   const existing = editId && !editId.startsWith("new:") ? S.planned.find((p) => p.id === editId) : undefined;
   const presetKind = editId?.startsWith("new:") ? (editId.slice(4) as Planned["kind"]) : "scrim";
-  const blank = (): Planned => ({ id: "", kind: presetKind, date: isoD(new Date()), time: "20:00", opp: "", opgg: "", fmt: presetKind === "tournoi" ? 1 : 3, comp: "", phase: "", notes: "", goal: "" });
+  const blank = (): Planned => ({ id: "", kind: presetKind, date: isoD(new Date()), time: "20:00", opp: "", opgg: "", fmt: 3, comp: "", phase: "", notes: "", goal: "" });
   const [f, setF] = useState<Planned>(existing ? { ...existing } : blank());
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Planned>(k: K, v: Planned[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -272,7 +272,7 @@ function PlanForm({ editId }: { editId: string | null }) {
       <p className="mut" style={{ marginTop: 0 }}>Prévois un scrim ou un match : il apparaît dans le planning de l’Aperçu pour toute l’équipe. Le résultat se saisit (ou s’importe) après la partie.</p>
       <h2 style={{ marginTop: 0 }}>{f.id ? `Modifier : ${f.opp}` : "Nouveau"}</h2>
       <div className="row">
-        <select value={f.kind} onChange={(e) => { const k = e.target.value as Planned["kind"]; set("kind", k); if (k === "tournoi" && f.fmt === 3) set("fmt", 1); }}>
+        <select value={f.kind} onChange={(e) => { const k = e.target.value as Planned["kind"]; set("kind", k); }}>
           <option value="scrim">Scrim</option><option value="tournoi">Match de tournoi / ligue</option>
         </select>
         <input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} />

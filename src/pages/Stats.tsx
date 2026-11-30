@@ -89,13 +89,12 @@ function TeamStats() {
                   <b title={`Voir les stats de ${p.name}`} onClick={() => nav("stats", p.id)}>{p.name}</b></div>
                 <div className="tk-kda"><UiIcon name="kill" />{q.n ? (q.kr / q.n).toFixed(2) : "—"}<small>KDA moy.</small></div>
                 <div className="tk-sub">{avg(q)} · {plural(q.n, "game")}</div>
-                <div className="tk-wr"><div className={`pp-bar${q.n ? " wrb" : ""}`} style={css({ "--c": c })}><i style={{ width: v + "%" }} /></div><b style={{ color: c }}>{q.n ? v + "%" : "—"}</b></div>
+                <div className="tk-wr"><span className="mut small">Winrate</span><b style={{ color: c }}>{q.n ? v + "%" : "—"}</b></div>
               </div>
             );
           })}
         </div>
       </div>
-      <VisionCard />
       <div className="pp-card" style={{ marginBottom: 14 }}>
         <h2>Adversaire</h2>
         <div className="pp-list">
@@ -436,7 +435,6 @@ function PlayerStats({ pid }: { pid: string }) {
         {gapBox("Écart de pinks vs vis-à-vis", cdA, 1)}
         {big("Wards posées", "#2dd4bf", "eye", wpA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
-        {gapBox("Écart de score de vision vs vis-à-vis", vdA, 0)}
       </Modal>
       <div className="pp-two">
         <div className="pp-card">

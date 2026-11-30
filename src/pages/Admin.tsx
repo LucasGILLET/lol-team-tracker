@@ -98,7 +98,7 @@ export function Admin() {
       <div className="card">
         <h2>Membres</h2>
         <div className="scroll">
-          <table>
+          <table className="mtable">
             <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Joueur lié</th><th /></tr></thead>
             <tbody>
               {members.map((m) => (

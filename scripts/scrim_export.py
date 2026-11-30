@@ -13,7 +13,7 @@ Usage :
     python scrim_export.py --list          # liste les 20 dernieres parties
 Options :
     --lockfile CHEMIN   chemin du lockfile si LoL n'est pas dans C:\\Riot Games
-    --out DOSSIER       dossier de sortie des JSON (defaut : ./exports)
+    --out DOSSIER       dossier de sortie (defaut : exports/ du projet ; donnees brutes dans exports/brut/)
     --all-items         affiche aussi potions, wards, trinkets
     --no-ddragon        n'affiche que les IDs (pas de telechargement Data Dragon)
 """
@@ -231,7 +231,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="exporte toutes les parties perso recentes")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--lockfile")
-    ap.add_argument("--out", default="exports")
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "exports"))
     ap.add_argument("--all-items", action="store_true")
     ap.add_argument("--no-ddragon", action="store_true")
     args = ap.parse_args()
@@ -423,10 +423,11 @@ def export_game(lcu, game_id, args, dd, me_name):
 
     # --- sauvegarde
     out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / f"game_{game_id}.json").write_text(json.dumps(game, ensure_ascii=False, indent=2), encoding="utf-8")
+    raw = out / "brut"  # données brutes du client, inutiles pour l'import
+    raw.mkdir(parents=True, exist_ok=True)
+    (raw / f"game_{game_id}.json").write_text(json.dumps(game, ensure_ascii=False, indent=2), encoding="utf-8")
     if timeline:
-        (out / f"timeline_{game_id}.json").write_text(json.dumps(timeline, ensure_ascii=False, indent=2),
+        (raw / f"timeline_{game_id}.json").write_text(json.dumps(timeline, ensure_ascii=False, indent=2),
                                                       encoding="utf-8")
     summary = {"gameId": game_id, "me": me_name, "date": game["gameCreation"], "gameType": game.get("gameType"),
                "durationSec": game.get("gameDuration"), "hasTimeline": bool(frames),

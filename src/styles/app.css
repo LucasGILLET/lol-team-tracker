@@ -176,6 +176,9 @@ button.plb:hover { background: rgba(79,131,255,.22); }
 .pp-bar.wrb { background: var(--ko); }
 .pp-bar.wrb i { background: var(--ok) !important; border-radius: 3px 0 0 3px; }
 
+/* Cartes joueurs (Stats > Équipe) : winrate en texte, sans barre */
+.tk-wr { justify-content: space-between; }
+
 /* Admin : actions sur un membre */
 td.mact { display: flex; gap: 6px; flex-wrap: wrap; }
 
@@ -272,4 +275,100 @@ table.vis tr:last-child td { border-bottom: 0; }
   .sc2 > summary { flex-wrap: wrap; row-gap: 6px; gap: 6px 12px; }
   .who { display: none; }
   #root main { padding: 16px; }
+}
+
+/* Portraits légers (tuiles carrées Data Dragon) : cadrage sur le visage */
+.pt img.tile, .pp-img img.tile { object-position: 50% 35%; }
+
+/* ==================================================================
+   Téléphone : mise en page dédiée (≤ 760 px)
+   ================================================================== */
+@media (max-width: 760px) {
+  /* Menu : tous les onglets visibles (2 lignes si besoin) au lieu d'un défilement caché */
+  #nav { display: flex; flex-wrap: wrap; gap: 2px; overflow: visible; }
+  #nav button { flex: 1 1 auto; padding: 7px 8px; font-size: 14px; }
+  #nav button.on::after { left: 8px; right: 8px; }
+
+  /* Bandeau d'équipe : empilé, lisible */
+  .hero2 { flex-direction: column; align-items: stretch; gap: 16px; padding: 18px 16px; }
+  .h2-id { min-width: 0; gap: 14px; align-items: flex-start; }
+  .h2-crest { width: 56px; height: 56px; border-radius: 16px; font-size: 22px; }
+  .h2-tx { flex: 1; min-width: 0; }
+  .h2-tx h1 { font-size: 26px; }
+  .h2-ro { gap: 5px; }
+  .h2-ro .pp-role { white-space: nowrap; }
+  .h2-fm .form { flex-wrap: wrap; }
+  .h2-fm .form i { width: 24px; height: 24px; font-size: 11px; }
+  .pp-rec { display: flex; align-items: center; gap: 14px; text-align: left; }
+  .pp-rec > span { margin-top: 0; }
+  .pp-ring { width: 72px; height: 72px; margin: 0; }
+  .pp-ring svg { width: 72px; height: 72px; }
+  .pp-ring b { font-size: 18px; }
+  .h2-ks { min-width: 0; width: 100%; flex: none; }
+
+  /* Tableaux de game : plus aucun débordement horizontal */
+  .mu > * { min-width: 0; }
+  .mh .th { flex-direction: column; align-items: flex-start; gap: 5px; padding: 6px 4px; }
+  .mh .th:last-child { align-items: flex-end; }
+  .tkd { gap: 4px; flex-wrap: wrap; }
+  .kc { font-size: 13px; padding: 3px 7px 3px 6px; gap: 4px; }
+  .kc svg { width: 12px; height: 12px; }
+  .gh { flex-wrap: wrap; row-gap: 6px; }
+
+  /* Planning : créneaux qui tiennent dans la largeur */
+  .pz { padding: 16px 12px 12px; }
+  .pz-row { gap: 6px; padding: 8px; }
+  .pz-s { padding: 5px 2px; min-width: 0; }
+  .pz-p { gap: 1px; }
+  .pz-p i { width: 13px; height: 13px; border-radius: 4px; }
+  .pz-p .rico { width: 9px; height: 9px; }
+  .pz-ev { max-width: 100%; flex-wrap: wrap; row-gap: 2px; }
+  .pz-ev .pz-gl { max-width: 100%; white-space: normal; }
+  .pz-top { gap: 10px; }
+  .pz-nav { flex-wrap: wrap; }
+
+  /* Historique d'un profil : une game = une carte compacte */
+  .pp-g { grid-template-columns: 5px 44px 1fr 1fr 1fr; gap: 6px 10px; padding: 10px; }
+  .pp-g .pp-st { grid-row: 1 / 3; }
+  .pp-g > .pp-img { grid-row: 1 / 3; width: 44px !important; height: 44px !important; }
+  .pp-g .pp-name { grid-column: 3 / 6; }
+  .pp-g .pp-kda { grid-column: 3; grid-row: 2; }
+  .pp-g .pp-cs { grid-column: 4; grid-row: 2; }
+  .pp-g .pp-gdc { grid-column: 5; grid-row: 2; text-align: right; }
+  .pp-g .pp-vs { display: none; }
+  .pp-kda b, .pp-cs b { font-size: 15px; }
+
+  /* Fiches et cartes */
+  .pp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pp-k { padding: 12px; }
+  .pp-k b { font-size: 24px; }
+  .pp-hero { padding: 18px 16px; gap: 16px; }
+  .pp-id h1 { font-size: 26px; }
+  .stabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .stabs::-webkit-scrollbar { display: none; }
+  .stabs button { flex: none; }
+  .gdm-c { padding: 18px 16px; }
+  .gdm-c .pp-k b span { font-size: 30px !important; }
+
+  /* Panneau de saisie : onglets visibles, marges réduites */
+  .dh { padding: 12px 14px; }
+  #drt { flex-wrap: wrap; padding: 8px 12px; gap: 5px; }
+  #drt button { padding: 6px 10px; font-size: 13px; }
+  #drb { padding: 14px; }
+  .sbar { margin: 14px -14px -14px; padding: 12px 14px; }
+  #drb .row > input, #drb .row > select { flex: 1 1 140px; min-width: 0; }
+
+  /* Admin : membres en cartes au lieu d'un tableau à faire défiler */
+  .mtable thead { display: none; }
+  .mtable, .mtable tbody { display: block; }
+  .mtable tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--bd); }
+  .mtable tr:last-child { border-bottom: 0; }
+  .mtable td { display: block; border: 0; padding: 0; white-space: normal; min-width: 0; }
+  .mtable td:nth-child(1), .mtable td:nth-child(2), .mtable td.mact { grid-column: 1 / -1; }
+  .mtable select { width: 100%; }
+
+  /* Import */
+  .imn { min-width: 0; flex: 1 1 100%; }
+  .igame { gap: 6px 10px; }
+  .igame select { flex: 1 1 120px; }
 }
