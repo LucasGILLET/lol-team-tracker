@@ -7,6 +7,7 @@ import type { Planned } from "../lib/types";
 import { Boards } from "../components/Board";
 import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
+import { MultiOpgg } from "../components/MultiOpgg";
 import { EmptyScrims } from "./SeriesList";
 
 const AVN = ["unk", "ok", "may", "ko"];
@@ -49,6 +50,7 @@ export function Home() {
                 </button>
               ))}
             </div>
+            <div className="h2-mog"><MultiOpgg /></div>
             <div className="h2-fm">
               <small>Forme récente</small>
               <div className="form">

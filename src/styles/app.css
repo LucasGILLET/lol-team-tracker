@@ -554,3 +554,36 @@ table.vis tr:last-child td { border-bottom: 0; }
 .flow-n text { font-size: 9px; font-weight: 800; fill: #2b1c00; pointer-events: none; }
 .flow-n { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .flow-o { transition: none; } }
+
+/* Bouton multi op.gg de l'équipe */
+.mog { display: inline-flex; align-items: stretch; border-radius: 999px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(79,131,255,.5); }
+.mog a { display: inline-flex; align-items: center; padding: 5px 13px; font-size: 13px; font-weight: 700; color: #fff; text-decoration: none; background: rgba(79,131,255,.28); }
+.mog a:hover { background: rgba(79,131,255,.45); }
+.mog button { border: 0; border-left: 1px solid rgba(79,131,255,.5); border-radius: 0; padding: 5px 11px; font-size: 12.5px; font-weight: 600; background: rgba(8,11,18,.5); }
+button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; font-weight: 600; color: var(--ac); background: none; border: 1px dashed rgba(79,131,255,.5); box-shadow: none; }
+.h2-mog { margin-top: 12px; }
+.team-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.team-bar h2 { margin: 0; }
+
+/* Camemberts de répartition (Stats > Équipe) */
+.dn-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.dn h2 { margin: 0 0 10px; font-size: 16px; }
+.dn-b { display: flex; align-items: center; gap: 14px; }
+.dn-b svg { width: 150px; height: 150px; flex: none; }
+.dn-b path { cursor: pointer; transition: opacity .15s; }
+.dn-b path.dim { opacity: .35; }
+.dn-v { fill: var(--fg); font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 22px; font-weight: 700; }
+.dn-l { fill: var(--mut); font-size: 10.5px; }
+.dn-lg { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dn-lg li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; font-size: 13px; cursor: default; }
+.dn-lg li.on { background: var(--pn2); }
+.dn-lg i { width: 10px; height: 10px; border-radius: 3px; }
+.dn-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dn-lg b { font-variant-numeric: tabular-nums; }
+.dn-lg .mut { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+@media (max-width: 420px) { .dn-b { flex-direction: column; } .dn-lg { width: 100%; } }
+/* 2 camemberts par ligne : place pour la légende (noms, %, valeurs) */
+.dn-g { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+.dn-b svg { width: 140px; height: 140px; }
+.dn-lg li { grid-template-columns: 10px minmax(70px, 1fr) 44px 44px; }
+.dn-lg b { text-align: right; }

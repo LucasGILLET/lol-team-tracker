@@ -4,9 +4,11 @@ import { useApp } from "../lib/ctx";
 import { byDate, fd, fD, fmtOf, fT, gdc, gpch, nf, plural, res, spl } from "../lib/format";
 import { chId } from "../lib/dd";
 import { plBest, plRows, RD_AX, rdMean, type PlRow } from "../lib/stats";
-import { ROLES, type Game, type TeamState } from "../lib/types";
+import { ROLES, type Game, type Pick, type TeamState } from "../lib/types";
 import { OppAvatar, PpImg } from "../components/Champ";
+import { DonutCard, PLAYER_COLORS } from "../components/Donut";
 import { RoleIcon, UiIcon } from "../components/icons";
+import { MultiOpgg } from "../components/MultiOpgg";
 
 const css = (o: Record<string, string | number>) => o as React.CSSProperties;
 const rc = (v: number) => (v >= 50 ? "var(--ok)" : "var(--ko)");
@@ -71,6 +73,7 @@ function TeamStats() {
   const opL = Object.entries(op).sort((a, b) => b[1].g - a[1].g || b[1].s - a[1].s);
   return (
     <>
+      <div className="team-bar"><h2>Équipe</h2><MultiOpgg /></div>
       <div className="pp-kpis">
         <Kp c="var(--ac)" l="Scrims" v={S.scrims.length} sm={`${sw}V – ${S.scrims.length - sw}D`} />
         <Kp c={rc(wrS)} l="Winrate scrims" v={wrS + "%"} bar={wrS} />
@@ -95,6 +98,7 @@ function TeamStats() {
           })}
         </div>
       </div>
+      <ShareCharts />
       <div className="pp-card" style={{ marginBottom: 14 }}>
         <h2>Adversaire</h2>
         <div className="pp-list">
@@ -161,6 +165,24 @@ function VisionCard() {
         </table>
       </div>
       <div className="mut" style={{ fontSize: 12, marginTop: 8 }}>Moyennes par game. Disponible pour les parties importées depuis le client (ou saisies avec la vision).</div>
+    </div>
+  );
+}
+
+/** Répartition par joueur (camemberts) : dégâts, pinks, solo kills, solo morts. */
+function ShareCharts() {
+  const { S, roster } = useApp();
+  const sumBy = (f: (p: Pick) => number | null | undefined) => roster.map((pl, i) => ({
+    key: pl.id, name: pl.name, color: PLAYER_COLORS[i % PLAYER_COLORS.length],
+    value: S.scrims.reduce((t, s) => t + s.games.reduce((u, g) => u + g.picks.filter((x) => x.pid === pl.id).reduce((w, x) => w + (f(x) || 0), 0), 0), 0),
+  }));
+  const k = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)} k` : nf(v));
+  return (
+    <div className="dn-g">
+      <DonutCard title="Part des dégâts" unit="dégâts aux champions" data={sumBy((x) => x.dmg)} fmt={k} />
+      <DonutCard title="Pinks achetées" unit="pinks" data={sumBy((x) => x.cw)} />
+      <DonutCard title="Solo kills" unit="solo kills" data={sumBy((x) => x.sk)} note="Kills obtenus sans aucune assistance." />
+      <DonutCard title="Solo morts" unit="solo morts" data={sumBy((x) => x.sd)} note="Morts face à un adversaire seul, sans assistance." />
     </div>
   );
 }

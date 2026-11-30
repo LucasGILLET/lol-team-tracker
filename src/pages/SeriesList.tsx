@@ -61,9 +61,10 @@ const parseFocus = (focus?: string) => {
 
 function useOpenIds(focusId?: string) {
   const [ids, setIds] = useState<Set<string> | null>(focusId ? new Set([focusId]) : null);
-  const isOpen = (s: Series, i: number) => (ids ? ids.has(s.id) : i === 0);
+  // Aucune série ouverte par défaut (sauf celle ciblée depuis l'historique d'un joueur).
+  const isOpen = (s: Series, _i: number) => (ids ? ids.has(s.id) : false);
   const toggle = (list: Series[], s: Series, o: boolean) => {
-    const base = ids || new Set(list.length ? [list[0].id] : []);
+    const base = ids || new Set<string>();
     const n = new Set(base);
     if (o) n.add(s.id); else n.delete(s.id);
     setIds(n);
