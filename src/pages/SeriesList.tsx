@@ -52,7 +52,7 @@ function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boo
   );
 }
 
-/** Cible « idSérie:indexGame » transmise dans l'adresse (#/scrims/…). */
+/** Cible « idSérie:indexGame » transmise dans l'adresse (/scrims/…). */
 const parseFocus = (focus?: string) => {
   if (!focus) return null;
   const k = focus.lastIndexOf(":");

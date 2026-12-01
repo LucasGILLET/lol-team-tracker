@@ -9,6 +9,8 @@ import { ChampInput } from "./ChampInput";
 import { EventsEditor, fromExtras, PlayerExtrasEditor, toExtras, type Extras } from "./GameExtras";
 import { RoleIcon } from "./icons";
 import { LogoField } from "./TeamLogo";
+import { useInstall } from "../lib/install";
+import { availAt, dayKey, mondayOf, tplKey, weekDates } from "../lib/avail";
 
 const ST = ["—", "✓", "~", "✗"];
 
@@ -371,23 +373,52 @@ function DisposForm() {
   const mine = roster.find((p) => p.id === me.playerId);
   const staff = can("coach");
   const [pick, setCurP] = useState(mine?.id || roster[0]?.id || "");
-  // Un joueur ne voit et ne modifie ici que ses propres dispos (celles des autres sont dans l'Aperçu).
+  // Semaine affichée : 0 = semaine en cours ; null = la semaine type (valeurs par défaut de toutes les semaines)
+  const [wk, setWk] = useState<number | null>(0);
+  const [busy, setBusy] = useState(false);
+  // Un joueur ne voit et ne modifie ici que ses propres dispos (celles des autres sont dans le Planning).
   const curP = staff ? pick : mine?.id || "";
   const a = S.avail[curP] || {};
-  const cyc = async (di: number, si: number) => {
-    const k = `${di}-${si}`;
-    const v = ((a[k] || 0) + 1) % 4;
+  const mon = mondayOf(new Date(), wk || 0);
+  const dates = weekDates(mon);
+  const today = isoD(new Date());
+
+  const put = async (k: string, v: number, prev: number) => {
     patchState((s) => ({ ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: v } } }));
     try { await api("PUT", "/api/avail", { playerId: curP, slot: k, status: v }); }
     catch (e) {
       toast((e as Error).message, "err");
-      patchState((s) => ({ ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: a[k] || 0 } } }));
+      patchState((s) => ({ ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: prev } } }));
     }
   };
+  // Semaine type : vide → dispo → peut-être → indispo → vide.
+  // Semaine précise : on part de la valeur affichée (celle de la semaine type si le jour n'a pas de réglage)
+  // et on passe à la suivante ; après « indispo », le réglage du jour est retiré (retour à la semaine type).
+  const cyc = (di: number, si: number) => {
+    if (wk == null) { const k = tplKey(di, si); void put(k, ((a[k] || 0) + 1) % 4, a[k] || 0); return; }
+    const k = dayKey(dates[di], si);
+    const cur = a[k] || 0;
+    if (cur) { void put(k, cur === 3 ? 0 : cur + 1, cur); return; }
+    const eff = availAt(S, curP, dates[di], si).v;
+    void put(k, eff === 0 ? 1 : (eff % 3) + 1, 0);
+  };
+  const own = wk == null ? 0 : dates.reduce((n, d) => n + SLOTS.filter((_, si) => a[dayKey(d, si)]).length, 0);
+  const reset = async () => {
+    if (!confirm("Remettre cette semaine comme la semaine type ? Les réglages de cette semaine seront retirés.")) return;
+    setBusy(true);
+    for (const d of dates) for (let si = 0; si < SLOTS.length; si++) {
+      const k = dayKey(d, si);
+      if (a[k]) await put(k, 0, a[k]);
+    }
+    setBusy(false);
+  };
+
   if (!roster.length) return <p className="mut">Aucun joueur dans l’équipe.</p>;
   if (!staff && !mine) {
     return <p className="mut">Ton compte n’est lié à aucun joueur du roster : demande à un admin de le faire (Admin → Membres → Joueur lié) pour renseigner tes dispos.</p>;
   }
+  const end = new Date(mon); end.setDate(end.getDate() + 6);
+  const fmtD = (d: Date) => d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   return (
     <>
       {staff ? (
@@ -400,23 +431,52 @@ function DisposForm() {
       ) : (
         <div className="row"><b>Mes disponibilités</b><span className="mut">· {mine!.name} ({mine!.role})</span></div>
       )}
-      <p className="mut">Clique sur un créneau : ✓ dispo, ~ peut-être, ✗ indispo, puis vide.{staff ? "" : " Les dispos de toute l’équipe sont visibles dans le planning de l’Aperçu."}</p>
+      <div className="avw">
+        <div className="avw-m" role="tablist" aria-label="Semaine à modifier">
+          <button role="tab" aria-selected={wk != null} className={wk != null ? "on" : ""} onClick={() => setWk(0)}>Par semaine</button>
+          <button role="tab" aria-selected={wk == null} className={wk == null ? "on" : ""} onClick={() => setWk(null)}>Semaine type</button>
+        </div>
+        {wk != null && (
+          <div className="avw-n">
+            <button aria-label="Semaine précédente" disabled={wk <= 0} onClick={() => setWk(wk - 1)}>‹</button>
+            <b>{wk === 0 ? "Cette semaine" : wk === 1 ? "Semaine prochaine" : `Dans ${wk} semaines`}</b>
+            <span className="mut">{fmtD(mon)} – {fmtD(end)}</span>
+            <button aria-label="Semaine suivante" disabled={wk >= 8} onClick={() => setWk(wk + 1)}>›</button>
+          </div>
+        )}
+      </div>
+      <p className="mut">
+        {wk == null
+          ? "La semaine type s’applique à toutes les semaines, sauf aux jours que tu as réglés à part. Clique : ✓ dispo, ~ peut-être, ✗ indispo, puis vide."
+          : "Clique sur un créneau : ✓ dispo, ~ peut-être, ✗ indispo, puis retour à la semaine type. Les cases pâles viennent de la semaine type."}
+      </p>
       <div className="scroll">
-        <table>
+        <table className="avt">
           <tbody>
-            <tr><th />{DAYS.map((d) => <th key={d} className="c">{d}</th>)}</tr>
+            <tr><th />{DAYS.map((d, di) => (
+              <th key={d} className={`c${wk != null && dates[di] === today ? " td" : ""}`}>{d}{wk != null && <small>{Number(dates[di].slice(8))}/{dates[di].slice(5, 7)}</small>}</th>
+            ))}</tr>
             {SLOTS.map((s, si) => (
               <tr key={s}>
                 <th>{s}</th>
                 {DAYS.map((d, di) => {
-                  const v = a[`${di}-${si}`] || 0;
-                  return <td key={d}><button className={`cell s${v}`} onClick={() => cyc(di, si)}>{ST[v]}</button></td>;
+                  const r = wk == null ? { v: a[tplKey(di, si)] || 0, own: true } : availAt(S, curP, dates[di], si);
+                  const past = wk != null && dates[di] < today;
+                  return (
+                    <td key={d}>
+                      <button className={`cell s${r.v}${r.own ? "" : " inh"}`} disabled={past}
+                        title={past ? "Jour passé" : r.own ? undefined : "Valeur de la semaine type"} onClick={() => cyc(di, si)}>{ST[r.v]}</button>
+                    </td>
+                  );
                 })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {wk != null && own > 0 && (
+        <div className="row"><button disabled={busy} onClick={() => void reset()}>Remettre comme la semaine type</button><span className="mut small">{own} créneau{own > 1 ? "x" : ""} réglé{own > 1 ? "s" : ""} pour cette semaine</span></div>
+      )}
     </>
   );
 }
@@ -489,8 +549,32 @@ function AccountForm() {
         <input type="password" placeholder="Nouveau (8 caractères min.)" autoComplete="new-password" value={nx} onChange={(e) => setNx(e.target.value)} />
         <button className="pri" disabled={!cur || nx.length < 8} onClick={change}>Modifier</button>
       </div>
+      <InstallSection />
       <h2>Session</h2>
       <button className="del" onClick={logout}>Se déconnecter</button>
+    </>
+  );
+}
+
+/** Installer l'app sur l'appareil (écran d'accueil / bureau). */
+function InstallSection() {
+  const { toast } = useApp();
+  const ins = useInstall();
+  return (
+    <>
+      <h2>Application</h2>
+      {ins.installed ? (
+        <p className="mut">L’app est installée sur cet appareil.</p>
+      ) : ins.canPrompt ? (
+        <div className="row">
+          <button className="pri" onClick={async () => { if (await ins.install()) toast("Application installée."); }}>Installer l’application</button>
+          <span className="mut small">Elle s’ouvrira comme une vraie app, depuis l’écran d’accueil ou le bureau.</span>
+        </div>
+      ) : ins.ios ? (
+        <p className="mut">Sur iPhone : touche le bouton <b>Partager</b> de Safari, puis <b>Sur l’écran d’accueil</b>.</p>
+      ) : (
+        <p className="mut">Ton navigateur propose l’installation dans son menu (« Installer l’application » ou « Ajouter à l’écran d’accueil »).</p>
+      )}
     </>
   );
 }

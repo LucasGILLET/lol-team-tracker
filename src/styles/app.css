@@ -730,3 +730,19 @@ button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; fon
 /* Badge « Powered by Netlify » injecté par Netlify sur l'offre gratuite : masqué.
    Le script de Netlify reste chargé, seule l'iframe du badge est cachée. */
 #nl-badge-frame { display: none !important; }
+
+/* Dispos par semaine (formulaire) */
+.avw { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 0 2px; }
+.avw-m { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--pn2); border: 1px solid var(--bd); }
+.avw-m button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; font-weight: 700; color: var(--mut); }
+.avw-m button.on { background: var(--ac); color: #fff; }
+.avw-n { display: flex; align-items: center; gap: 10px; }
+.avw-n button { padding: 4px 11px; }
+.avw-n .mut { font-size: 13px; }
+.avt th small { display: block; color: var(--mut); font-size: 11px; font-weight: 500; }
+.avt th.td { color: var(--ac); }
+.avt th.td small { color: var(--ac); }
+.cell.inh { opacity: .45; border-style: dashed; }
+.cell.inh.s0 { opacity: .6; }
+.cell:disabled { opacity: .25; cursor: not-allowed; }
+.umenu-p .umenu-ins { color: var(--ac); }

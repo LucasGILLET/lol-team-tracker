@@ -9,6 +9,7 @@ import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 import { Carousel } from "../components/Carousel";
+import { availAt, hasAvailSoon } from "../lib/avail";
 import { TeamLogo } from "../components/TeamLogo";
 import { EmptyScrims } from "./SeriesList";
 
@@ -132,8 +133,9 @@ function Poster({ compact }: { compact?: boolean }) {
     return () => document.removeEventListener("visibilitychange", f);
   }, []);
   const n = roster.length;
-  const slot = (di: number, si: number) => {
-    const v = roster.map((p) => (S.avail[p.id] || {})[`${di}-${si}`] || 0);
+  // Dispos d'un créneau à une date précise (réglage du jour, sinon semaine type)
+  const slot = (date: string, si: number) => {
+    const v = roster.map((p) => availAt(S, p.id, date, si).v);
     const ok = v.filter((x) => x === 1).length, may = v.filter((x) => x === 2).length;
     return { v, ok, may, sc: ok + may * 0.5 };
   };
@@ -149,7 +151,7 @@ function Poster({ compact }: { compact?: boolean }) {
     const planned = plan.filter((p) => p.date === key).sort((a, b) => a.time.localeCompare(b.time));
     // Résultats du jour qui ne correspondent à aucun créneau planifié.
     const played = [...S.tournois, ...S.scrims].filter((x) => x.date === key && !planned.some((p) => p.opp.toLowerCase() === x.opp.toLowerCase()));
-    return { d, di, key, today: key === tk, planned, played, matches: planned.filter((p) => p.kind === "tournoi"), slots: SLOTS.map((_, si) => slot(di, si)) };
+    return { d, di, key, today: key === tk, planned, played, matches: planned.filter((p) => p.kind === "tournoi"), slots: SLOTS.map((_, si) => slot(key, si)) };
   });
   const resultOf = (p: Planned) => [...S.tournois, ...S.scrims].find((x) => x.date === p.date && x.opp.toLowerCase() === p.opp.toLowerCase());
   let bestSc = 0;
@@ -168,11 +170,11 @@ function Poster({ compact }: { compact?: boolean }) {
     const di = (d.getDay() + 6) % 7, k = isoD(d);
     if (mday.has(k)) continue;
     for (let si = 0; si < SLOTS.length; si++) {
-      const c = slot(di, si);
+      const c = slot(k, si);
       if (c.sc > 0 && (!sug || c.sc > sug.c.sc + 1e-9)) sug = { k, di, si, c };
     }
   }
-  const hasAv = roster.some((p) => Object.values(S.avail[p.id] || {}).some((v) => v));
+  const hasAv = roster.some((p) => hasAvailSoon(S, p.id, SLOTS.length, 14));
   const style = (c: string) => ({ "--c": c } as React.CSSProperties);
   const evC = (lbl: string, col: string, e: Planned, sub: string) => (
     <div className="pz-c" style={style(col)}>
@@ -214,7 +216,8 @@ function Poster({ compact }: { compact?: boolean }) {
     const next = days.flatMap((x) => x.planned.filter((p) => !resultOf(p) && p.date >= tk && p !== ne).map((p) => ({ p, x })));
     const toPlanning = () => { nav("planning"); window.scrollTo(0, 0); };
     // Rappel des dispos : les miennes si mon compte est lié à un joueur, sinon (coach) celles qui manquent dans l'équipe
-    const empty = (pid: string) => !Object.values(S.avail[pid] || {}).some((v) => v);
+    // « Sans dispos » = rien de renseigné pour les 7 prochains jours (semaine type comprise)
+    const empty = (pid: string) => !hasAvailSoon(S, pid, SLOTS.length, 7);
     const mine = me.playerId && roster.some((p) => p.id === me.playerId) ? me.playerId : null;
     const missing = mine ? [] : roster.filter((p) => empty(p.id));
     const remind = mine ? empty(mine) : can("coach") && missing.length > 0;

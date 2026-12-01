@@ -36,7 +36,7 @@ start "" explorer "%cd%\exports"
 rem --- Ouvre la page Importer du site si son adresse est renseignée dans scripts\site.txt
 set "SITE="
 if exist "scripts\site.txt" set /p SITE=<"scripts\site.txt"
-if defined SITE start "" "%SITE%/#/import"
+if defined SITE start "" "%SITE%/import"
 
 echo.
 echo   Terminé ! Le dossier "exports" vient de s'ouvrir.

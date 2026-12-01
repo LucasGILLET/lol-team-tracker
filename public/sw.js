@@ -1,16 +1,32 @@
 /*
- * Cache des images Data Dragon (champions, items, sorts, runes).
- * Riot n'envoie pas de durée de cache : sans ce service worker, le navigateur redemande
- * souvent les images. Ici, une image vue une fois est servie depuis l'appareil, sans réseau.
- * Augmenter la version de CACHE pour tout vider (par exemple si Riot change une illustration).
+ * Service worker de l'application (PWA).
+ * - Pages : réseau d'abord (toujours la dernière version en ligne), sinon la page gardée en cache
+ *   pour que l'app s'ouvre même sans connexion.
+ * - Fichiers de l'app (/assets/…, noms avec empreinte, donc immuables) : servis depuis le cache.
+ * - Icônes et manifeste : cache, rafraîchi en arrière-plan.
+ * - Images Data Dragon (champions, items, sorts, runes) : gardées sur l'appareil (Riot n'envoie pas de durée de cache).
+ * - Les données de l'équipe (/api/…) ne sont JAMAIS mises en cache : elles sont privées et doivent rester à jour.
+ * Augmenter les numéros de version pour tout vider.
  */
-const CACHE = "ddragon-img-v1";
-const MAX_ENTRIES = 1200;
+const IMG = "ddragon-img-v1";
+const APP = "app-v1";
+const SHELL = "/";
+const MAX_IMG = 1200;
+const MAX_ASSETS = 60;
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (event) => {
+  event.waitUntil((async () => {
+    const c = await caches.open(APP);
+    try { await c.addAll([SHELL, "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png"]); } catch { /* hors ligne à l'installation : rempli plus tard */ }
+    await self.skipWaiting();
+  })());
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith("ddragon-img-") && k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) {
+      if ((k.startsWith("ddragon-img-") && k !== IMG) || (k.startsWith("app-") && k !== APP)) await caches.delete(k);
+    }
     await self.clients.claim();
   })());
 });
@@ -19,24 +35,77 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.hostname !== "ddragon.leagueoflegends.com" || !url.pathname.includes("/img/")) return;
-  event.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    const hit = await cache.match(url.href);
-    if (hit) return hit;
-    try {
-      // Requête CORS (Data Dragon l'autorise) : réponse lisible, donc stockable sans gonfler le quota.
-      const res = await fetch(url.href, { mode: "cors", credentials: "omit" });
-      if (res.ok) event.waitUntil(cache.put(url.href, res.clone()).then(() => trim(cache)));
+
+  // Images Data Dragon
+  if (url.hostname === "ddragon.leagueoflegends.com" && url.pathname.includes("/img/")) {
+    event.respondWith(ddragon(event, url));
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
+  // Données privées et fichiers du serveur de développement : jamais en cache
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/@") || url.pathname.startsWith("/src/") || url.pathname.startsWith("/node_modules/")) return;
+
+  // Pages (/, /planning, /stats/…) : réseau d'abord, sinon l'app gardée en cache
+  if (req.mode === "navigate") {
+    event.respondWith((async () => {
+      try {
+        const res = await fetch(req);
+        if (res.ok) { const copy = res.clone(); event.waitUntil(caches.open(APP).then((c) => c.put(SHELL, copy))); }
+        return res;
+      } catch {
+        return (await caches.match(SHELL)) || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Fichiers de l'app avec empreinte : cache d'abord
+  if (url.pathname.startsWith("/assets/")) {
+    event.respondWith((async () => {
+      const c = await caches.open(APP);
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) event.waitUntil(c.put(req, res.clone()).then(() => trimAssets(c)));
       return res;
-    } catch {
-      return fetch(req);
-    }
-  })());
+    })());
+    return;
+  }
+
+  // Icônes, manifeste, favicon : cache, puis mise à jour en arrière-plan
+  if (url.pathname.startsWith("/icons/") || url.pathname === "/manifest.webmanifest" || url.pathname === "/favicon.svg" || url.pathname === "/apple-touch-icon.png") {
+    event.respondWith((async () => {
+      const c = await caches.open(APP);
+      const hit = await c.match(req);
+      const fresh = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
+      return hit || fresh;
+    })());
+  }
 });
 
-async function trim(cache) {
+async function ddragon(event, url) {
+  const cache = await caches.open(IMG);
+  const hit = await cache.match(url.href);
+  if (hit) return hit;
+  try {
+    // Requête CORS (Data Dragon l'autorise) : réponse lisible, donc stockable sans gonfler le quota.
+    const res = await fetch(url.href, { mode: "cors", credentials: "omit" });
+    if (res.ok) event.waitUntil(cache.put(url.href, res.clone()).then(() => trim(cache, MAX_IMG)));
+    return res;
+  } catch {
+    return fetch(event.request);
+  }
+}
+
+async function trim(cache, max) {
   const keys = await cache.keys();
-  if (keys.length <= MAX_ENTRIES) return;
-  for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) await cache.delete(k);
+  if (keys.length <= max) return;
+  for (const k of keys.slice(0, keys.length - max)) await cache.delete(k);
+}
+
+// Les anciennes versions des fichiers de l'app s'accumulent à chaque déploiement : on garde les plus récents.
+async function trimAssets(cache) {
+  const keys = (await cache.keys()).filter((k) => new URL(k.url).pathname.startsWith("/assets/"));
+  if (keys.length <= MAX_ASSETS) return;
+  for (const k of keys.slice(0, keys.length - MAX_ASSETS)) await cache.delete(k);
 }

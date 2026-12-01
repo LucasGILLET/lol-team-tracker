@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ROLE_LABEL, useApp } from "../lib/ctx";
 import type { Tab } from "../lib/types";
+import { useInstall } from "../lib/install";
 
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 const ICONS: Partial<Record<Tab, JSX.Element>> = {
@@ -36,6 +37,7 @@ export function TabBar({ tabs, cur }: { tabs: [Tab, string][]; cur: Tab }) {
 /** Bouton du compte dans l'en-tête (téléphone) et son menu. */
 export function UserMenu({ extra, cur }: { extra: [Tab, string][]; cur: Tab }) {
   const { me, nav, openDr, logout } = useApp();
+  const ins = useInstall();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -58,6 +60,7 @@ export function UserMenu({ extra, cur }: { extra: [Tab, string][]; cur: Tab }) {
             <button key={k} role="menuitem" className={k === cur ? "on" : ""} onClick={act(() => { nav(k); window.scrollTo(0, 0); })}>{label}</button>
           ))}
           <button role="menuitem" onClick={act(() => openDr("compte"))}>Mon compte</button>
+          {ins.canPrompt && <button role="menuitem" className="umenu-ins" onClick={act(() => void ins.install())}>Installer l’application</button>}
           <button role="menuitem" className="umenu-out" onClick={act(() => void logout())}>Se déconnecter</button>
         </div>
       )}

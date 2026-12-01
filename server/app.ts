@@ -139,7 +139,10 @@ async function loadState() {
     "select name, region, logo_v, logo <> '' as has_logo from team where id = 1");
   const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean }>(
     "select id, name, role, riot_id, active from players order by sort, id");
-  const av = await q<{ player_id: string; slot: string; status: number }>("select player_id, slot, status from availability");
+  // Dispos : la semaine type (« 1-2 ») et les dates précises (« 2026-12-01-2 ») à partir de 14 jours en arrière.
+  const av = await q<{ player_id: string; slot: string; status: number }>(
+    `select player_id, slot, status from availability
+     where slot not like '____-__-__-_' or slot >= to_char(now() - interval '14 days', 'YYYY-MM-DD')`);
   const series = await q<{ id: string; kind: string } & Record<string, string | number>>(
     "select id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp from series order by date, updated_at");
   const games = await q<Record<string, unknown>>(
@@ -350,7 +353,8 @@ route("DELETE", "/api/planned/:id", "coach", async ({ p }) => {
 route("PUT", "/api/avail", "player", async ({ req, me }) => {
   const c = await body(req, z.object({
     playerId: z.string().max(40),
-    slot: z.string().regex(/^[0-6]-[0-2]$/),
+    // « jour-créneau » pour la semaine type, « AAAA-MM-JJ-créneau » pour une date précise
+    slot: z.string().regex(/^(?:[0-6]|\d{4}-\d{2}-\d{2})-[0-2]$/),
     status: z.number().int().min(0).max(3),
   }));
   if (!atLeast(me, "coach") && me.player_id !== c.playerId) {

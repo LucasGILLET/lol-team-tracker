@@ -33,16 +33,20 @@ export function App() {
   return <Shell me={session.me} onLogout={() => setSession({ me: null, setupNeeded: false })} />;
 }
 
-const parseHash = (): { tab: Tab; sub?: string } => {
-  const [, t, sub] = location.hash.split("/");
-  const tab = (["home", "planning", "scrims", "tournois", "stats", "import", "admin"].includes(t) ? t : "home") as Tab;
+const TAB_LIST: Tab[] = ["home", "planning", "scrims", "tournois", "stats", "import", "admin"];
+
+/** Page courante d'après l'adresse : /planning, /stats/<joueur>, /scrims/<série>:<game>… (l'Aperçu est à la racine /). */
+const parsePath = (): { tab: Tab; sub?: string } => {
+  const [, t, sub] = location.pathname.split("/");
+  const tab = (TAB_LIST.includes(t as Tab) ? t : "home") as Tab;
   return { tab, sub: sub ? decodeURIComponent(sub) : undefined };
 };
+const pathOf = (tab: Tab, sub?: string) => (tab === "home" ? "/" : "/" + tab + (sub ? "/" + encodeURIComponent(sub) : ""));
 
 function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [S, setS] = useState<TeamState | null>(null);
   const [loadErr, setLoadErr] = useState("");
-  const [route, setRoute] = useState(parseHash);
+  const [route, setRoute] = useState(parsePath);
   const [dr, setDr] = useState<{ open: boolean; tab: DrTab; editId: string | null }>({ open: false, tab: "scrim", editId: null });
   const [toastMsg, setToast] = useState<{ msg: string; kind: "ok" | "err"; id: number } | null>(null);
 
@@ -58,9 +62,10 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
 
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
-    const f = () => setRoute(parseHash());
-    window.addEventListener("hashchange", f);
-    return () => window.removeEventListener("hashchange", f);
+    // Boutons Précédent / Suivant du navigateur
+    const f = () => setRoute(parsePath());
+    window.addEventListener("popstate", f);
+    return () => window.removeEventListener("popstate", f);
   }, []);
   useEffect(() => {
     if (!toastMsg) return;
@@ -69,7 +74,9 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   }, [toastMsg]);
 
   const nav = useCallback((tab: Tab, sub?: string) => {
-    location.hash = "#/" + tab + (sub ? "/" + encodeURIComponent(sub) : "");
+    const url = pathOf(tab, sub);
+    if (url !== location.pathname) history.pushState(null, "", url);
+    setRoute({ tab, sub });
   }, []);
 
   const ctx: AppCtx | null = useMemo(() => !S ? null : ({
