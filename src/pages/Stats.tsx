@@ -87,15 +87,14 @@ function TeamStats() {
         <div className="tk-grid">
           {roster.map((p) => {
             const q = pl[p.id] || { n: 0, w: 0, k: 0, d: 0, a: 0, kr: 0 };
-            const v = q.n ? Math.round((100 * q.w) / q.n) : 0, c = q.n ? rc(v) : "var(--mut)";
+            // Pas de winrate par joueur : en équipe, tous les joueurs ont le même.
+            const c = q.n ? "var(--ac)" : "var(--mut)";
             return (
               <div key={p.id} className="tk-p" style={css({ "--c": c })}>
                 <div className="tk-ph"><span className="ri"><RoleIcon role={p.role} /></span>
                   <b title={`Voir les stats de ${p.name}`} onClick={() => nav("stats", p.id)}>{p.name}</b></div>
                 <div className="tk-kda"><UiIcon name="kill" />{q.n ? (q.kr / q.n).toFixed(2) : "—"}<small>KDA moy.</small></div>
-                <div className="tk-sub">{avg(q)} · {plural(q.n, "game")}</div>
-                <div className="tk-wr"><span className="mut small">Winrate</span><b style={{ color: c }}>{q.n ? v + "%" : "—"}</b></div>
-              </div>
+                <div className="tk-sub">{avg(q)} · {plural(q.n, "game")}</div>              </div>
             );
           })}
         </div>

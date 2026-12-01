@@ -130,12 +130,38 @@ export function Home() {
         </div>
       </section>
       <section className="pz"><Poster /></section>
-      {latest ? (
-        <><h2>Dernier scrim contre {latest.opp}</h2><Boards s={latest} /></>
-      ) : (
-        <><div style={{ height: 16 }} /><EmptyScrims /></>
-      )}
+      {latest ? <Recent /> : <><div style={{ height: 16 }} /><EmptyScrims /></>}
     </>
+  );
+}
+
+/** Derniers résultats (scrims et tournois) en une ligne chacun ; le détail est sur la page Scrims / Tournois. */
+function Recent() {
+  const { S, nav } = useApp();
+  const list = [...S.scrims, ...S.tournois].sort((a, b) => byDate(b, a)).slice(0, 4);
+  const name = (pid?: string) => (pid && !pid.startsWith("e:") ? S.players.find((p) => p.id === pid)?.name : "");
+  return (
+    <section className="lr">
+      <h2>Derniers résultats</h2>
+      {list.map((s) => {
+        const r = res(s);
+        const t = s.kind === "tournoi";
+        const last = s.games[s.games.length - 1];
+        const mvp = name(s.mvp);
+        return (
+          <button key={s.id} className={`lr-r ${r.win ? "w" : r.draw ? "" : "l"}`} title="Voir le détail" onClick={() => { nav(t ? "tournois" : "scrims", s.id); window.scrollTo(0, 0); }}>
+            <span className="lr-d">{fd(s.date)}</span>
+            <em className={t ? "m" : "s"}>{t ? "MATCH" : "SCRIM"}</em>
+            <b className="lr-o">{s.opp}</b>
+            <span className="lr-sc">{r.w}–{r.l}</span>
+            <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "W" : "L"}</i>)}</span>
+            <span className="lr-ch">{last?.picks.map((p, i) => (p.champ ? <Badge key={i} c={p.champ} /> : null))}</span>
+            {mvp ? <span className="lr-mvp">★ {mvp}</span> : null}
+            <span className="lr-go" aria-hidden="true">›</span>
+          </button>
+        );
+      })}
+    </section>
   );
 }
 
@@ -291,12 +317,6 @@ function Poster() {
         ))}
       </div>
       <div className="pz-lg">
-        {roster.map((p) => (
-          <button key={p.id} className="pz-lgp" title={`Voir les stats de ${p.name}`} onClick={() => { nav("stats", p.id); window.scrollTo(0, 0); }}>
-            <RoleIcon role={p.role} />{p.name}
-          </button>
-        ))}
-        <span className="sep" />
         <span><i className="ok" />dispo</span><span><i className="may" />peut-être</span><span><i className="ko" />indispo</span><span><i className="unk" />non renseigné</span>
         <span style={{ color: "var(--may)" }}>★ meilleur créneau</span>
       </div>
