@@ -598,3 +598,14 @@ button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; fon
 .ph-t th[colspan] { color: var(--fg); font-size: 12.5px; border-bottom: 1px solid var(--bd); }
 .ph-c { text-align: center; font-weight: 700; background: rgba(57,135,229, calc(var(--a) * .55)); }
 .ph-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+
+/* Prochains événements : sur une ligne qui défile, sur téléphone */
+.pz-dots { display: none; }
+@media (max-width: 640px) {
+  .pz-hero { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -16px 6px; padding: 0 16px; scroll-padding: 0 16px; }
+  .pz-hero::-webkit-scrollbar { display: none; }
+  .pz-hero > .pz-c { flex: 0 0 84%; scroll-snap-align: start; }
+  .pz-dots { display: flex; justify-content: center; gap: 6px; margin-bottom: 14px; }
+  .pz-dots button { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 99px; background: var(--bd); transition: width .2s, background .2s; }
+  .pz-dots button.on { width: 18px; background: var(--ac); }
+}

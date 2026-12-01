@@ -1,5 +1,5 @@
 /** Aperçu : bandeau d'équipe, planning de la semaine, dernier scrim, champions les plus joués. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { byDate, DAYS, fd, fmtOf, isoD, pct, plural, res, shD, SLOTS } from "../lib/format";
 import { chId } from "../lib/dd";
@@ -12,6 +12,59 @@ import { EmptyScrims } from "./SeriesList";
 
 const AVN = ["unk", "ok", "may", "ko"];
 const AVT = ["non renseigné", "dispo", "peut-être", "indispo"];
+
+/**
+ * Bandeau des prochains événements. Sur téléphone, les cartes sont sur une seule ligne :
+ * elles défilent seules toutes les 5 s, et dès qu'on touche on fait défiler au doigt.
+ */
+function HeroRow({ children }: { children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [cur, setCur] = useState(0);
+  const [n, setN] = useState(0);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    setN(el.children.length);
+    const onScroll = () => {
+      const w = (el.children[0] as HTMLElement | undefined)?.offsetWidth || 1;
+      setCur(Math.round(el.scrollLeft / (w + 10)));
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    const el = box.current;
+    const mq = window.matchMedia("(max-width: 640px)");
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (!el || held || calm.matches) return;
+    const id = window.setInterval(() => {
+      if (!mq.matches || document.hidden) return;
+      const kids = [...el.children] as HTMLElement[];
+      const pos = (c: HTMLElement) => c.offsetLeft - kids[0].offsetLeft;
+      const next = kids.findIndex((c) => pos(c) > el.scrollLeft + 5);
+      const end = el.scrollLeft >= el.scrollWidth - el.clientWidth - 5;
+      el.scrollTo({ left: next < 0 || end ? 0 : pos(kids[next]), behavior: "smooth" });
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [held]);
+  const go = (i: number) => {
+    const el = box.current;
+    const c = el?.children[i] as HTMLElement | undefined;
+    const first = el?.children[0] as HTMLElement | undefined;
+    if (el && c && first) { setHeld(true); el.scrollTo({ left: c.offsetLeft - first.offsetLeft, behavior: "smooth" }); }
+  };
+  return (
+    <>
+      <div className="pz-hero" ref={box} onPointerDown={() => setHeld(true)} onTouchStart={() => setHeld(true)}>{children}</div>
+      {n > 1 && (
+        <div className="pz-dots" role="tablist" aria-label="Événements">
+          {[...Array(n)].map((_, i) => <button key={i} role="tab" aria-selected={i === cur} aria-label={`Carte ${i + 1}`} className={i === cur ? "on" : ""} onClick={() => go(i)} />)}
+        </div>
+      )}
+    </>
+  );
+}
 
 function Kt({ c, l, v, sm }: { c: string; l: string; v: string; sm: string }) {
   return <div className="pp-k" style={{ "--c": c } as React.CSSProperties}><span>{l}</span><b>{v}</b><small>{sm}</small></div>;
@@ -166,7 +219,7 @@ function Poster() {
           <button onClick={() => openDr("dispos")}>Modifier les dispos</button>
         </div>
       </div>
-      <div className="pz-hero">
+      <HeroRow>
         {nm ? evC("Prochain match", "var(--may)", nm, [nm.comp, nm.phase, "BO" + nm.fmt].filter(Boolean).join(" · "))
           : none("Prochain match", "Tournois et ligue", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:tournoi")}>+ Planifier un match</button> : null)}
         {ns ? evC("Prochain scrim", "var(--ac)", ns, "BO" + ns.fmt + (ns.notes ? ` · ${ns.notes}` : ""))
@@ -183,7 +236,7 @@ function Poster() {
             <button className="lnk" onClick={() => openDr("dispos")}>Modifier les dispos</button>
           </div>
         )}
-      </div>
+      </HeroRow>
       {!hasAv && <p className="pz-hint">Renseigne les disponibilités de chacun avec « Modifier les dispos » pour voir les créneaux d’entraînement.</p>}
       <div className="pz-g">
         <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Programme</span>{SLOTS.map((l) => <span key={l}>{l}</span>)}</div>
