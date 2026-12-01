@@ -46,7 +46,9 @@ interface FG { key: number; win: boolean; side: Side; dur: string; bo: string; b
   /** Niveau, sorts, runes, items, quête… éditables à la main (remplis par l'import). */
   ext: Record<string, { p: Extras; e: Extras }>;
   /** MVP de la game désigné par le coach. */
-  mvp: string }
+  mvp: string;
+  /** Draft (éditée depuis la fiche de la game, conservée ici). */
+  draft?: Game["draft"] }
 
 const emptyPF = (): PF => ({ champ: "", k: "0", d: "0", a: "0", cs: "0", g: "0", gd15: "", gd25: "", sk: "", sd: "", dmg: "", vs: "", wp: "", wk: "", cw: "" });
 const toPF = (p?: Pick): PF => p ? {
@@ -92,7 +94,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
     const s0 = es?.side || side;
     return {
       key: gameKey++, win: g ? g.win : true, side: g?.side || (idx % 2 ? (s0 === "Blue" ? "Red" : "Blue") : s0),
-      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events, ext, mvp: g?.mvp || "",
+      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events, ext, mvp: g?.mvp || "", draft: g?.draft,
     };
   };
   const [games, setGames] = useState<FG[]>(() => (es ? es.games.map((g, i) => fromGame(g, i)) : [fromGame(undefined, 0)]));
@@ -137,7 +139,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs,
           ...(x ? fromExtras(x.e) : {}), ...(x?.e.cw.trim() ? { cw: +x.e.cw || 0 } : {}) });
       });
-      return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [], mvp: g.mvp };
+      return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [], mvp: g.mvp, draft: g.draft ?? null };
     });
     const s: Series = {
       id: es?.id || "", kind: tournoi ? "tournoi" : "scrim", date, opp: opp.trim(), fmt: +fmt, patch: patch.trim(), side,

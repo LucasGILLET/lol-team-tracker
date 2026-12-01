@@ -103,6 +103,8 @@ alter table team add column if not exists logo text not null default '';
 alter table team add column if not exists logo_v int not null default 0;
 -- Déroulé de la partie (kills et objectifs horodatés), ajouté après la première version.
 alter table games add column if not exists events jsonb not null default '[]';
+-- Draft de la game : 20 étapes dans l'ordre officiel (bans et picks), saisie par le coach.
+alter table games add column if not exists draft jsonb;
 
 create table if not exists availability (
   player_id text not null references players(id) on delete cascade,

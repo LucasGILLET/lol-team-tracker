@@ -82,6 +82,10 @@ const GameZ = z.object({
     sub: z.string().max(40).optional(),
     as: z.array(z.string().max(40)).max(5).optional(),
   })).max(500).default([]),
+  draft: z.object({
+    s: z.array(z.string().max(40)).length(20),
+    url: z.string().trim().max(300).refine((v) => v === "" || /^https:\/\/[^\s]+$/.test(v), "lien https:// attendu").optional(),
+  }).nullable().optional(),
 });
 const SeriesZ = z.object({
   id: z.string().max(60).optional(),
@@ -115,9 +119,10 @@ function seriesStmts(s: SeriesIn, id: string, by: string): Stmt[] {
     [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by, s.goal, s.mvp],
   ], ["delete from games where series_id = $1", [id]]];
   s.games.forEach((g, i) => st.push([
-    `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events, mvp)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13)`,
-    [id, i, g.lcuGameId ?? null, g.win, g.side, g.dur, g.patch, g.bo, g.bt, JSON.stringify(g.picks), JSON.stringify(g.epicks), JSON.stringify(g.events), g.mvp],
+    `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events, mvp, draft)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14::jsonb)`,
+    [id, i, g.lcuGameId ?? null, g.win, g.side, g.dur, g.patch, g.bo, g.bt, JSON.stringify(g.picks), JSON.stringify(g.epicks), JSON.stringify(g.events), g.mvp,
+     g.draft && g.draft.s.some(Boolean) ? JSON.stringify(g.draft) : null],
   ]));
   return st;
 }
@@ -146,7 +151,7 @@ async function loadState() {
   const series = await q<{ id: string; kind: string } & Record<string, string | number>>(
     "select id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp from series order by date, updated_at");
   const games = await q<Record<string, unknown>>(
-    `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events, mvp
+    `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events, mvp, draft
      from games order by series_id, idx`);
   const avail: Record<string, Record<string, number>> = {};
   av.forEach((r) => { (avail[r.player_id] ||= {})[r.slot] = r.status; });
@@ -155,7 +160,7 @@ async function loadState() {
     const ep = ((g.epicks as { champ?: string }[]) || []).map((e) => e.champ).filter(Boolean).join(", ");
     const list = byS.get(g.series_id as string) || [];
     list.push({ win: g.win, side: g.side, dur: g.dur, patch: g.patch, bo: g.bo, bt: g.bt, ep,
-      picks: g.picks, epicks: g.epicks, lcuGameId: g.lcu ? Number(g.lcu) : null, events: g.events || [], mvp: g.mvp || "" });
+      picks: g.picks, epicks: g.epicks, lcuGameId: g.lcu ? Number(g.lcu) : null, events: g.events || [], mvp: g.mvp || "", draft: g.draft || null });
     byS.set(g.series_id as string, list);
   });
   const shaped = series.map((s) => ({ ...s, games: byS.get(s.id as string) || [] }));

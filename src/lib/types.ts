@@ -62,6 +62,16 @@ export interface Game {
   events?: GameEvent[];
   /** MVP désigné par le coach : pid d'un de nos joueurs, ou « e:pid » pour son vis-à-vis. */
   mvp?: string;
+  /** Draft dans l'ordre officiel (voir lib/draft.ts). */
+  draft?: Draft | null;
+}
+
+/** Draft d'une game : les 20 étapes (bans et picks) dans l'ordre officiel, côté bleu / rouge. */
+export interface Draft {
+  /** Champion choisi à chaque étape ("" si non renseigné). */
+  s: string[];
+  /** Lien de la draft (drafter.lol…), facultatif. */
+  url?: string;
 }
 
 export interface Series {

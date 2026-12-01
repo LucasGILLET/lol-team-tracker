@@ -9,6 +9,7 @@ import { Badge, Portrait } from "./Champ";
 import { RoleIcon, Tkd } from "./icons";
 import { GameFlow } from "./GameFlow";
 import { RunePage } from "./RunePage";
+import { DraftView } from "./Draft";
 import { colorOf, GoldShareChart, PhaseTable, type PhaseRow } from "./Phases";
 import { goldShareByPhase, kpByPhase } from "../lib/phases";
 
@@ -215,6 +216,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
           </div>
         )}
       </div>
+      <DraftView s={s} gi={i} team={S.team} />
       <GameFlow g={g} team={S.team} opp={s.opp} />
       <TeamShare g={g} />
     </div>
