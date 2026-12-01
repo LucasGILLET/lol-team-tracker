@@ -9,6 +9,7 @@ import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 import { Carousel } from "../components/Carousel";
+import { TeamLogo } from "../components/TeamLogo";
 import { EmptyScrims } from "./SeriesList";
 
 const AVN = ["unk", "ok", "may", "ko"];
@@ -33,7 +34,6 @@ export function Home() {
   const wrG = G.length ? Math.round((100 * w) / G.length) : null;
   const C = 2 * Math.PI * 40;
   const mc = top[0];
-  const ini = (S.team.match(/[A-Za-zÀ-ÿ0-9]+/g) || ["?"]).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
 
   return (
     <>
@@ -41,7 +41,7 @@ export function Home() {
         {mc && <img className="h2-bg" src={`https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${chId(mc[0])}_0.jpg`}
           onError={(e) => e.currentTarget.remove()} decoding="async" alt="" />}
         <div className="h2-id">
-          <div className="h2-crest" aria-hidden="true">{ini}</div>
+          <TeamLogo className="h2-crest" team={S.team} v={S.logo} />
           <div className="h2-tx">
             <h1>{S.team}</h1>
             <div className="h2-ro">

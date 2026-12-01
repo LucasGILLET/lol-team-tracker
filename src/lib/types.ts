@@ -102,6 +102,8 @@ export interface TeamState {
   team: string;
   /** Région op.gg (euw, na, kr…). */
   region?: string;
+  /** Version du logo de l'équipe (0 = pas de logo) ; image servie par /api/logo?v=… */
+  logo?: number;
   players: Player[];
   avail: Record<string, Record<string, number>>;
   scrims: Series[];

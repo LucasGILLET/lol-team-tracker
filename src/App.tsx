@@ -6,6 +6,7 @@ import { byDate } from "./lib/format";
 import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
 import { Drawer } from "./components/Drawer";
+import { logoUrl, TeamLogo } from "./components/TeamLogo";
 import { AuthScreen, ResetScreen } from "./pages/Auth";
 import { Home, PlanningPage } from "./pages/Home";
 import { Scrims, Tournois } from "./pages/SeriesList";
@@ -112,6 +113,16 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
     if (!sp) sp = splash(c || pickOf(top.slice(0, 8), tab.length));
     b.style.setProperty("--pgsp", `url('${sp}')`);
   }, [S, tab, sub]);
+  // Icône de l'onglet : le logo de l'équipe s'il y en a un, sinon l'icône de l'app.
+  const logoV = S?.logo;
+  useEffect(() => {
+    const el = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!el) return;
+    const base = el.dataset.base || el.getAttribute("href") || "/favicon.svg";
+    el.dataset.base = base;
+    el.href = logoV ? logoUrl(logoV) : base;
+    el.type = logoV ? "" : "image/svg+xml";
+  }, [logoV]);
   // Écrans de connexion : pas d'illustration de fond (la classe est retirée quand on quitte l'app).
   useEffect(() => () => { document.body.classList.remove("tb-scrim", "tb-pl"); }, []);
   useEffect(() => {
@@ -134,7 +145,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   return (
     <Ctx.Provider value={ctx}>
       <header className="top">
-        <div className="brand"><i aria-hidden="true">{(S.team.match(/[A-Za-zÀ-ÿ0-9]+/g) || ["?"]).slice(0, 2).map((x) => x[0]).join("").toUpperCase()}</i><span>{S.team}</span></div>
+        <div className="brand"><TeamLogo className="" team={S.team} v={S.logo} /><span>{S.team}</span></div>
         <nav id="nav">
           {TABS.map(([k, v]) => <button key={k} className={k === cur ? "on" : ""} onClick={() => { nav(k); window.scrollTo(0, 0); }}>{v}</button>)}
         </nav>

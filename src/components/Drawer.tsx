@@ -8,6 +8,7 @@ import { ROLES, type Game, type Pick, type Planned, type Player, type Series, ty
 import { ChampInput } from "./ChampInput";
 import { EventsEditor, fromExtras, PlayerExtrasEditor, toExtras, type Extras } from "./GameExtras";
 import { RoleIcon } from "./icons";
+import { LogoField } from "./TeamLogo";
 
 const ST = ["—", "✓", "~", "✗"];
 
@@ -447,6 +448,7 @@ function TeamForm() {
         </select>
         <span className="mut small">Pour les liens op.gg des profils joueurs.</span>
       </div>
+      <LogoField />
       <h2>Joueurs</h2>
       <p className="mut">Le Riot ID (ex. <code>Pseudo#EUW</code>) sert à reconnaître automatiquement chaque joueur lors de l’import des parties.</p>
       {pls.map((p, i) => (

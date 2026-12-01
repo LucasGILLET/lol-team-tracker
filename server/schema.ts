@@ -97,6 +97,10 @@ alter table series add column if not exists mvp text not null default '';
 alter table games add column if not exists mvp text not null default '';
 -- Région op.gg de l'équipe (pour les liens vers les profils des joueurs).
 alter table team add column if not exists region text not null default 'euw';
+-- Logo de l'équipe : image recadrée et réduite dans le navigateur (256 px), gardée en data URL base64.
+-- logo_v change à chaque modification, pour que les navigateurs rechargent l'image.
+alter table team add column if not exists logo text not null default '';
+alter table team add column if not exists logo_v int not null default 0;
 -- Déroulé de la partie (kills et objectifs horodatés), ajouté après la première version.
 alter table games add column if not exists events jsonb not null default '[]';
 

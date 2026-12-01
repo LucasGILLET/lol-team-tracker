@@ -135,7 +135,8 @@ async function lcuConflicts(series: SeriesIn[], ownIds: (string | undefined)[]):
 
 async function loadState() {
   const q = (await db()).query;
-  const [team] = await q<{ name: string; region: string }>("select name, region from team where id = 1");
+  const [team] = await q<{ name: string; region: string; logo_v: number; has_logo: boolean }>(
+    "select name, region, logo_v, logo <> '' as has_logo from team where id = 1");
   const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean }>(
     "select id, name, role, riot_id, active from players order by sort, id");
   const av = await q<{ player_id: string; slot: string; status: number }>("select player_id, slot, status from availability");
@@ -162,6 +163,8 @@ async function loadState() {
   return {
     team: team?.name || "Mon équipe",
     region: team?.region || "euw",
+    // Version du logo (0 = pas de logo) ; l'image elle-même est servie par /api/logo.
+    logo: team?.has_logo ? team.logo_v || 1 : 0,
     players: players.map((p) => ({ id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active })),
     avail,
     scrims: shaped.filter((s) => s.kind === "scrim"),
@@ -386,6 +389,30 @@ route("PUT", "/api/team", "coach", async ({ req }) => {
   // Un joueur retiré de la liste est désactivé (jamais supprimé : son historique reste).
   st.push(["update players set active = false where not (id = any($1::text[]))", [kept]]);
   await (await db()).tx(st);
+  return json({ ok: true });
+});
+
+// --- logo de l'équipe
+const LOGO_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
+route("GET", "/api/logo", "player", async () => {
+  const [t] = await (await db()).query<{ logo: string }>("select logo from team where id = 1");
+  const m = LOGO_RE.exec(t?.logo || "");
+  if (!m) return json({ error: "Pas de logo" }, 404);
+  // L'adresse contient ?v=<version> : l'image peut rester en cache, elle change d'adresse quand on la remplace.
+  return new Response(Buffer.from(m[2], "base64"), {
+    headers: { "content-type": m[1], "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" },
+  });
+});
+route("PUT", "/api/team/logo", "coach", async ({ req }) => {
+  const c = await body(req, z.object({
+    // 256 x 256 px recompressé dans le navigateur : quelques dizaines de Ko ; 400 000 caractères laissent de la marge.
+    data: z.string().max(400_000, "image trop lourde").regex(LOGO_RE, "image PNG, JPEG ou WebP attendue"),
+  }));
+  await (await db()).query("update team set logo = $1, logo_v = logo_v + 1 where id = 1", [c.data]);
+  return json({ ok: true });
+});
+route("DELETE", "/api/team/logo", "coach", async () => {
+  await (await db()).query("update team set logo = '', logo_v = logo_v + 1 where id = 1");
   return json({ ok: true });
 });
 

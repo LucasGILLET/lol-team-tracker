@@ -650,3 +650,11 @@ button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; fon
 /* Aperçu : prochain événement + rappel des dispos */
 .pz-one { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .pz-rem small { white-space: normal !important; }
+
+/* Logo de l'équipe (à la place des initiales) */
+.brand i.has-logo, .h2-crest.has-logo, .lgf-p.has-logo { background: rgba(255,255,255,.06); overflow: hidden; padding: 0; }
+.h2-crest.has-logo { box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 10px 28px rgba(0,0,0,.5); }
+.has-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.lgf { align-items: center; flex-wrap: wrap; }
+.lgf-p { flex: none; width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 20px; color: #fff; background: linear-gradient(140deg, #6b97ff, var(--ac) 55%, #3057d6); }
+.lgf .small { flex-basis: 100%; }
