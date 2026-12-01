@@ -11,6 +11,7 @@ import { colorOf, PhaseTable, type PhaseRow } from "../components/Phases";
 import { avgPhases, goldShareByPhase, kpByPhase } from "../lib/phases";
 import { RoleIcon, UiIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
+import { Carousel } from "../components/Carousel";
 
 const css = (o: Record<string, string | number>) => o as React.CSSProperties;
 const rc = (v: number) => (v >= 50 ? "var(--ok)" : "var(--ko)");
@@ -76,15 +77,15 @@ function TeamStats() {
   return (
     <>
       <div className="team-bar"><h2>Équipe</h2><MultiOpgg /></div>
-      <div className="pp-kpis">
+      <Carousel className="pp-kpis" size="s" label="Chiffres clés">
         <Kp c="var(--ac)" l="Scrims" v={S.scrims.length} sm={`${sw}V – ${S.scrims.length - sw}D`} />
         <Kp c={rc(wrS)} l="Winrate scrims" v={wrS + "%"} bar={wrS} />
         <Kp c="#a78bfa" l="Games" v={games.length} sm={`${gw}V – ${games.length - gw}D`} />
         <Kp c={rc(wrG)} l="Winrate games" v={wrG + "%"} bar={wrG} />
-      </div>
+      </Carousel>
       <div className="pp-card" style={{ marginBottom: 14 }}>
         <h2>Joueur</h2>
-        <div className="tk-grid">
+        <Carousel className="tk-grid" size="m" label="Joueurs">
           {roster.map((p) => {
             const q = pl[p.id] || { n: 0, w: 0, k: 0, d: 0, a: 0, kr: 0 };
             // Pas de winrate par joueur : en équipe, tous les joueurs ont le même.
@@ -97,7 +98,7 @@ function TeamStats() {
                 <div className="tk-sub">{avg(q)} · {plural(q.n, "game")}</div>              </div>
             );
           })}
-        </div>
+        </Carousel>
       </div>
       <ShareCharts />
       <PhaseCard />
@@ -203,12 +204,12 @@ function ShareCharts() {
   const k = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace(".", ",")} k` : nf(Math.round(v)));
   const d1 = (v: number) => v.toFixed(1).replace(".", ",");
   return (
-    <div className="dn-g">
+    <Carousel className="dn-g" label="Répartition par joueur">
       <DonutCard title="Part des dégâts" unit="dégâts / game (équipe)" data={avgBy((x) => x.dmg)} fmt={k} note="Moyenne par game de chaque joueur." />
       <DonutCard title="Pinks achetées" unit="pinks / game (équipe)" data={avgBy((x) => x.cw)} fmt={d1} note="Moyenne par game de chaque joueur." />
       <DonutCard title="Solo kills" unit="solo kills / game (équipe)" data={avgBy((x) => x.sk)} fmt={d1} note="Moyenne par game. Kills obtenus sans aucune assistance." />
       <DonutCard title="Solo morts" unit="solo morts / game (équipe)" data={avgBy((x) => x.sd)} fmt={d1} note="Moyenne par game. Morts face à un adversaire seul, sans assistance." />
-    </div>
+    </Carousel>
   );
 }
 
@@ -448,7 +449,7 @@ function PlayerStats({ pid }: { pid: string }) {
           <span>{w}V – {n - w}D · {plural(n, "game")}</span>
         </div>
       </div>
-      <div className="pp-kpis">
+      <Carousel className="pp-kpis" size="s" label="Chiffres clés">
         <div className="pp-k" style={css({ "--c": "var(--ac)" })}><span>KDA moyen</span><b><UiIcon name="kill" />{kdaAll}</b><small>{f1(K / n)} / {f1(D / n)} / {f1(A / n)}</small></div>
         <div className="pp-k" style={css({ "--c": "#a78bfa" })}><span>Participation aux kills</span><b>{kpN == null ? "—" : kpN + "%"}</b>{kpN == null ? null : <div className="pp-bar"><i style={{ width: kpN + "%" }} /></div>}</div>
         <div className="pp-k" style={css({ "--c": "var(--may)" })}><span>CS / min</span><b><UiIcon name="minion" />{cspm == null ? "—" : f1(cspm)}</b><small>{csAvg == null ? "Durée ou CS non saisis" : csAvg + " CS en moyenne"}</small></div>
@@ -469,7 +470,7 @@ function PlayerStats({ pid }: { pid: string }) {
           <span>Score de vision<em className="ghint">wards ›</em></span><b>{vsA ? <><UiIcon name="eye" />{Math.round(vsA.v)}</> : "—"}</b>
           <small>{vsA ? `${vpm ? vpm.v.toFixed(2) + " / min · " : ""}${onG(vsA)}` : "Non saisi"}</small>
         </div>
-      </div>
+      </Carousel>
       <Modal open={modal === "gdm"} onClose={close} title="Gold diff" sub={`${pl.name} · écart d’or moyen face au vis-à-vis`}>
         {mBox("À 15 min", g15)}{mBox("À 25 min", g25)}
       </Modal>
@@ -488,7 +489,7 @@ function PlayerStats({ pid }: { pid: string }) {
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
       </Modal>
       <PhaseCard only={pid} />
-      <div className="pp-two">
+      <Carousel className="pp-two" label="Champions et profil">
         <div className="pp-card">
           <h2>Champions joués</h2>
           <div className="pp-list">
@@ -502,7 +503,7 @@ function PlayerStats({ pid }: { pid: string }) {
           </div>
         </div>
         <div className="pp-card"><Radar pid={pid} name={pl.name} all={R} /></div>
-      </div>
+      </Carousel>
       <div className="pp-card">
         <h2>Historique</h2>
         {R.map((x, i) => {

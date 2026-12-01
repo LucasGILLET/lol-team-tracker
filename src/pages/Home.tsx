@@ -1,5 +1,5 @@
-/** Aperçu : bandeau d'équipe, planning de la semaine, dernier scrim, champions les plus joués. */
-import { useEffect, useRef, useState } from "react";
+/** Aperçu : bandeau d'équipe, planning en bref, derniers résultats. Onglet Planning : la semaine complète. */
+import { useEffect, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { byDate, DAYS, fd, fmtOf, isoD, pct, plural, res, shD, SLOTS } from "../lib/format";
 import { chId } from "../lib/dd";
@@ -8,63 +8,11 @@ import { Boards } from "../components/Board";
 import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
+import { Carousel } from "../components/Carousel";
 import { EmptyScrims } from "./SeriesList";
 
 const AVN = ["unk", "ok", "may", "ko"];
 const AVT = ["non renseigné", "dispo", "peut-être", "indispo"];
-
-/**
- * Bandeau des prochains événements. Sur téléphone, les cartes sont sur une seule ligne :
- * elles défilent seules toutes les 5 s, et dès qu'on touche on fait défiler au doigt.
- */
-function HeroRow({ children }: { children: React.ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [cur, setCur] = useState(0);
-  const [n, setN] = useState(0);
-  const [held, setHeld] = useState(false);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    setN(el.children.length);
-    const onScroll = () => {
-      const w = (el.children[0] as HTMLElement | undefined)?.offsetWidth || 1;
-      setCur(Math.round(el.scrollLeft / (w + 10)));
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, []);
-  useEffect(() => {
-    const el = box.current;
-    const mq = window.matchMedia("(max-width: 640px)");
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (!el || held || calm.matches) return;
-    const id = window.setInterval(() => {
-      if (!mq.matches || document.hidden) return;
-      const kids = [...el.children] as HTMLElement[];
-      const pos = (c: HTMLElement) => c.offsetLeft - kids[0].offsetLeft;
-      const next = kids.findIndex((c) => pos(c) > el.scrollLeft + 5);
-      const end = el.scrollLeft >= el.scrollWidth - el.clientWidth - 5;
-      el.scrollTo({ left: next < 0 || end ? 0 : pos(kids[next]), behavior: "smooth" });
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [held]);
-  const go = (i: number) => {
-    const el = box.current;
-    const c = el?.children[i] as HTMLElement | undefined;
-    const first = el?.children[0] as HTMLElement | undefined;
-    if (el && c && first) { setHeld(true); el.scrollTo({ left: c.offsetLeft - first.offsetLeft, behavior: "smooth" }); }
-  };
-  return (
-    <>
-      <div className="pz-hero" ref={box} onPointerDown={() => setHeld(true)} onTouchStart={() => setHeld(true)}>{children}</div>
-      {n > 1 && (
-        <div className="pz-dots" role="tablist" aria-label="Événements">
-          {[...Array(n)].map((_, i) => <button key={i} role="tab" aria-selected={i === cur} aria-label={`Carte ${i + 1}`} className={i === cur ? "on" : ""} onClick={() => go(i)} />)}
-        </div>
-      )}
-    </>
-  );
-}
 
 function Kt({ c, l, v, sm }: { c: string; l: string; v: string; sm: string }) {
   return <div className="pp-k" style={{ "--c": c } as React.CSSProperties}><span>{l}</span><b>{v}</b><small>{sm}</small></div>;
@@ -129,7 +77,7 @@ export function Home() {
           <Kt c="var(--may)" l="Tournois" v={S.tournois.length ? `${tw}–${S.tournois.length - tw}` : "—"} sm={S.tournois.length ? plural(S.tournois.length, "match") : "Aucun match"} />
         </div>
       </section>
-      <section className="pz"><Poster /></section>
+      <section className="pz"><Poster compact /></section>
       {latest ? <Recent /> : <><div style={{ height: 16 }} /><EmptyScrims /></>}
     </>
   );
@@ -143,6 +91,7 @@ function Recent() {
   return (
     <section className="lr">
       <h2>Derniers résultats</h2>
+      <Carousel className="lr-l" label="Derniers résultats">
       {list.map((s) => {
         const r = res(s);
         const t = s.kind === "tournoi";
@@ -161,12 +110,19 @@ function Recent() {
           </button>
         );
       })}
+      </Carousel>
     </section>
   );
 }
 
-function Poster() {
-  const { S, roster, can, nav, openDr } = useApp();
+/** Onglet Planning : semaine complète avec les dispos de chacun. */
+export function PlanningPage() {
+  return <section className="pz pz-page"><Poster /></section>;
+}
+
+/** Planning. En version courte (Aperçu) : les prochains événements et la liste de la semaine, sans la grille des dispos. */
+function Poster({ compact }: { compact?: boolean }) {
+  const { S, roster, me, can, nav, openDr } = useApp();
   const [wkOff, setWk] = useState(0);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -230,6 +186,76 @@ function Poster() {
     <div className="pz-c" style={style("var(--mut)")}><span>{lbl}</span><b>Aucun planifié</b><small>{sub}</small>{btn}</div>
   );
   const go = (t: "tournois" | "scrims") => { nav(t); window.scrollTo(0, 0); };
+  const cards = (
+    <Carousel className="pz-hero" auto label="Événements">
+      {nm ? evC("Prochain match", "var(--may)", nm, [nm.comp, nm.phase, "BO" + nm.fmt].filter(Boolean).join(" · "))
+        : none("Prochain match", "Tournois et ligue", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:tournoi")}>+ Planifier un match</button> : null)}
+      {ns ? evC("Prochain scrim", "var(--ac)", ns, "BO" + ns.fmt + (ns.notes ? ` · ${ns.notes}` : ""))
+        : none("Prochain scrim", "Pas de scrim à venir", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:scrim")}>+ Planifier un scrim</button> : null)}
+      {sug ? (
+        <div className="pz-c" style={style(sug.c.ok === n ? "var(--ok)" : "var(--may)")}>
+          <span>Créneau conseillé</span><b>{DAYS[sug.di]} {SLOTS[sug.si]}</b>
+          <small>{sug.c.ok}/{n} dispos{sug.c.may ? ` · ${sug.c.may} peut-être` : ""}</small>
+          <em>{rel(sug.k)} · {fd(sug.k)}</em>
+        </div>
+      ) : (
+        <div className="pz-c" style={style("var(--mut)")}>
+          <span>Créneau conseillé</span><b>—</b><small>Renseigne les dispos</small>
+          <button className="lnk" onClick={() => openDr("dispos")}>Modifier les dispos</button>
+        </div>
+      )}
+    </Carousel>
+  );
+
+  if (compact) {
+    // Le prochain événement, scrim ou match, quel qu'il soit
+    const ne = [nm, ns].filter((x): x is Planned => !!x).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+    // Le reste de la semaine, sans répéter la carte
+    const next = days.flatMap((x) => x.planned.filter((p) => !resultOf(p) && p.date >= tk && p !== ne).map((p) => ({ p, x })));
+    const toPlanning = () => { nav("planning"); window.scrollTo(0, 0); };
+    // Rappel des dispos : les miennes si mon compte est lié à un joueur, sinon (coach) celles qui manquent dans l'équipe
+    const empty = (pid: string) => !Object.values(S.avail[pid] || {}).some((v) => v);
+    const mine = me.playerId && roster.some((p) => p.id === me.playerId) ? me.playerId : null;
+    const missing = mine ? [] : roster.filter((p) => empty(p.id));
+    const remind = mine ? empty(mine) : can("coach") && missing.length > 0;
+    return (
+      <>
+        <div className="pz-top">
+          <div>
+            <h2 className="pz-t">Planning</h2>
+            <div className="pz-r">7 prochains jours · {shD(start)} – {shD(end)}</div>
+          </div>
+          <div className="pz-nav"><button onClick={toPlanning}>Voir le planning complet ›</button></div>
+        </div>
+        <div className="pz-one">
+          {ne ? evC(ne.kind === "tournoi" ? "Prochain match" : "Prochain scrim", ne.kind === "tournoi" ? "var(--may)" : "var(--ac)", ne,
+            ne.kind === "tournoi" ? [ne.comp, ne.phase, "BO" + ne.fmt].filter(Boolean).join(" · ") : "BO" + ne.fmt + (ne.notes ? ` · ${ne.notes}` : ""))
+            : none("Prochain événement", "Aucun scrim ni match à venir", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:scrim")}>+ Planifier</button> : null)}
+          {remind && (
+            <div className="pz-c pz-rem" style={style("var(--ko)")}>
+              <span>Rappel</span>
+              <b>{mine ? "Tu n’as pas rempli tes dispos" : `${plural(missing.length, "joueur")} sans dispos`}</b>
+              <small>{mine ? "Indique quand tu peux jouer pour qu’on trouve les créneaux." : missing.map((p) => p.name).join(", ")}</small>
+              <button className="lnk" onClick={() => openDr("dispos")}>{mine ? "Remplir mes dispos" : "Modifier les dispos"}</button>
+            </div>
+          )}
+        </div>
+        {next.length > 0 && (
+          <div className="pz-up">
+            <small>Aussi cette semaine</small>
+            {next.map(({ p, x }) => (
+              <button key={p.id} className={`pz-ev pz-pl ${p.kind === "tournoi" ? "m" : "s"}`} title="Voir le planning" onClick={toPlanning}>
+                <span className="pz-ud">{DAYS[x.di]} {x.d.getDate()}/{String(x.d.getMonth() + 1).padStart(2, "0")}</span>
+                <em>{p.kind === "tournoi" ? "MATCH" : "SCRIM"}</em>
+                {p.time && <span className="pz-h">{p.time.replace(":", "h")}</span>}
+                <b>{p.opp}</b><span>BO{p.fmt}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -245,24 +271,7 @@ function Poster() {
           <button onClick={() => openDr("dispos")}>Modifier les dispos</button>
         </div>
       </div>
-      <HeroRow>
-        {nm ? evC("Prochain match", "var(--may)", nm, [nm.comp, nm.phase, "BO" + nm.fmt].filter(Boolean).join(" · "))
-          : none("Prochain match", "Tournois et ligue", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:tournoi")}>+ Planifier un match</button> : null)}
-        {ns ? evC("Prochain scrim", "var(--ac)", ns, "BO" + ns.fmt + (ns.notes ? ` · ${ns.notes}` : ""))
-          : none("Prochain scrim", "Pas de scrim à venir", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:scrim")}>+ Planifier un scrim</button> : null)}
-        {sug ? (
-          <div className="pz-c" style={style(sug.c.ok === n ? "var(--ok)" : "var(--may)")}>
-            <span>Créneau conseillé</span><b>{DAYS[sug.di]} {SLOTS[sug.si]}</b>
-            <small>{sug.c.ok}/{n} dispos{sug.c.may ? ` · ${sug.c.may} peut-être` : ""}</small>
-            <em>{rel(sug.k)} · {fd(sug.k)}</em>
-          </div>
-        ) : (
-          <div className="pz-c" style={style("var(--mut)")}>
-            <span>Créneau conseillé</span><b>—</b><small>Renseigne les dispos</small>
-            <button className="lnk" onClick={() => openDr("dispos")}>Modifier les dispos</button>
-          </div>
-        )}
-      </HeroRow>
+      {cards}
       {!hasAv && <p className="pz-hint">Renseigne les disponibilités de chacun avec « Modifier les dispos » pour voir les créneaux d’entraînement.</p>}
       <div className="pz-g">
         <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Programme</span>{SLOTS.map((l) => <span key={l}>{l}</span>)}</div>

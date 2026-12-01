@@ -119,4 +119,4 @@ export interface Me {
   playerId: string | null;
 }
 
-export type Tab = "home" | "scrims" | "tournois" | "stats" | "import" | "admin";
+export type Tab = "home" | "planning" | "scrims" | "tournois" | "stats" | "import" | "admin";

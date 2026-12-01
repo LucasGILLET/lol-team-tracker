@@ -7,7 +7,7 @@ import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
 import { Drawer } from "./components/Drawer";
 import { AuthScreen, ResetScreen } from "./pages/Auth";
-import { Home } from "./pages/Home";
+import { Home, PlanningPage } from "./pages/Home";
 import { Scrims, Tournois } from "./pages/SeriesList";
 import { Stats } from "./pages/Stats";
 import { ImportPage } from "./pages/Import";
@@ -32,7 +32,7 @@ export function App() {
 
 const parseHash = (): { tab: Tab; sub?: string } => {
   const [, t, sub] = location.hash.split("/");
-  const tab = (["home", "scrims", "tournois", "stats", "import", "admin"].includes(t) ? t : "home") as Tab;
+  const tab = (["home", "planning", "scrims", "tournois", "stats", "import", "admin"].includes(t) ? t : "home") as Tab;
   return { tab, sub: sub ? decodeURIComponent(sub) : undefined };
 };
 
@@ -106,6 +106,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
     else if (onPl) c = plBest(S, sub!);
     else if (tab === "home") c = top[0] || "";
     else if (tab === "stats") c = top[1] || top[0] || "";
+    else if (tab === "planning") c = top[2] || pickOf(CHAMPS, 41);
     else if (tab === "import") c = pickOf(CHAMPS, 7);
     else if (tab === "admin") c = pickOf(CHAMPS, 23);
     if (!sp) sp = splash(c || pickOf(top.slice(0, 8), tab.length));
@@ -125,7 +126,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   if (loadErr) return <div className="auth"><div className="auth-card"><h1>Erreur</h1><p className="err">{loadErr}</p><button onClick={() => void reload()}>Réessayer</button></div></div>;
   if (!S || !ctx) return <div className="auth"><p className="mut">Chargement des données…</p></div>;
 
-  const TABS: [Tab, string][] = [["home", "Aperçu"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
+  const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
   if (can("coach")) TABS.push(["import", "Importer"]);
   if (can("admin")) TABS.push(["admin", "Admin"]);
   const cur: Tab = TABS.some(([k]) => k === tab) ? tab : "home";
@@ -145,6 +146,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
       <main id="app">
         <div className="page" key={cur + (sub || "")}>
           {cur === "home" && <Home />}
+          {cur === "planning" && <PlanningPage />}
           {cur === "scrims" && <Scrims focus={sub} />}
           {cur === "tournois" && <Tournois focus={sub} />}
           {cur === "stats" && <Stats sub={sub} />}
