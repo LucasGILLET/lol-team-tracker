@@ -6,6 +6,7 @@ import { byDate } from "./lib/format";
 import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
 import { Drawer } from "./components/Drawer";
+import { Loader } from "./components/Loader";
 import { TabBar, UserMenu } from "./components/MobileNav";
 import { logoUrl, TeamLogo } from "./components/TeamLogo";
 import { AuthScreen, ResetScreen } from "./pages/Auth";
@@ -25,7 +26,7 @@ export function App() {
     api<Session>("GET", "/api/session").then(setSession).catch((e) => setErr((e as Error).message));
   }, []);
   if (err) return <div className="auth"><div className="auth-card"><h1>Serveur injoignable</h1><p className="err">{err}</p></div></div>;
-  if (!session) return <div className="auth"><p className="mut">Chargement…</p></div>;
+  if (!session) return <Loader label="Connexion" />;
   const resetToken = new URLSearchParams(location.search).get("reset");
   if (resetToken) return <ResetScreen token={resetToken} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
   if (!session.me) return <AuthScreen setupNeeded={session.setupNeeded} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
@@ -136,7 +137,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   }, [dr.open]);
 
   if (loadErr) return <div className="auth"><div className="auth-card"><h1>Erreur</h1><p className="err">{loadErr}</p><button onClick={() => void reload()}>Réessayer</button></div></div>;
-  if (!S || !ctx) return <div className="auth"><p className="mut">Chargement des données…</p></div>;
+  if (!S || !ctx) return <Loader label="Chargement des données" />;
 
   const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
   if (can("coach")) TABS.push(["import", "Importer"]);

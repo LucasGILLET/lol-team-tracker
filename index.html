@@ -11,9 +11,57 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://ddragon.leagueoflegends.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+  /* Écran de chargement : affiché avant le JavaScript, puis repris par l'app (composant Loader). */
+  html, body { margin: 0; background: #0e111a; }
+  .boot {
+    position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    color: #e8ebf5; font-family: 'Barlow', system-ui, sans-serif; background: #0e111a; overflow: hidden;
+    animation: bootIn .3s ease-out both;
+  }
+  .boot::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48.5' viewBox='0 0 28 48.5'%3E%3Cpath d='M14 0L28 8.08V24.25L14 32.33L0 24.25V8.08ZM14 32.33V48.5' fill='none' stroke='%23f5c542' stroke-width='1'/%3E%3C/svg%3E") center/56px 97px repeat;
+    -webkit-mask-image: radial-gradient(circle at 50% 45%, #000, transparent 70%); mask-image: radial-gradient(circle at 50% 45%, #000, transparent 70%);
+  }
+  .boot::after {
+    content: ""; position: absolute; width: 360px; height: 360px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, rgba(79,131,255,.22), transparent 65%); top: 50%; left: 50%; transform: translate(-50%, -62%);
+  }
+  .boot-hex { position: relative; z-index: 1; width: 112px; height: 112px; filter: drop-shadow(0 10px 30px rgba(0,0,0,.55)); }
+  .boot-hex .bh-core { fill: url(#bootBg); }
+  .boot-hex .bh-base { fill: none; stroke: #f5c542; stroke-width: 3; stroke-linejoin: round; opacity: .22; }
+  .boot-hex .bh-run { fill: none; stroke: #f5c542; stroke-width: 3.4; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 26 74; animation: bootRun 1.5s linear infinite; filter: drop-shadow(0 0 4px rgba(245,197,66,.85)); }
+  .boot-hex .bh-run.b { stroke-dasharray: 10 90; opacity: .5; animation-delay: -.75s; }
+  .boot-hex .bh-sw { fill: #fff; transform-origin: 50px 50px; animation: bootPulse 1.5s ease-in-out infinite; }
+  .boot-t { position: relative; z-index: 1; text-align: center; }
+  .boot-t b { display: block; font-family: 'Barlow Semi Condensed', 'Barlow', system-ui, sans-serif; font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+  .boot-t span { display: block; margin-top: 4px; color: #8b94b0; font-size: 13.5px; font-weight: 500; }
+  .boot-t span::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: bootDots 1.2s steps(4) infinite; }
+  @keyframes bootRun { to { stroke-dashoffset: -100; } }
+  @keyframes bootPulse { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.08); opacity: 1; } }
+  @keyframes bootDots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  @keyframes bootIn { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .boot-hex .bh-run { animation-duration: 4s; }
+    .boot-hex .bh-sw, .boot-t span::after, .boot { animation: none; }
+  }
+</style>
 </head>
 <body>
-<div id="root"></div>
+<div id="root">
+  <div class="boot" role="status" aria-live="polite">
+    <svg class="boot-hex" viewBox="0 0 100 100" aria-hidden="true">
+      <defs><linearGradient id="bootBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b97ff"/><stop offset=".55" stop-color="#4f83ff"/><stop offset="1" stop-color="#3057d6"/></linearGradient></defs>
+      <path class="bh-core" d="M50 12 82.9 31v38L50 88 17.1 69V31z"/>
+      <path class="bh-base" pathLength="100" d="M50 4 89.8 27v46L50 96 10.2 73V27z"/>
+      <path class="bh-run" pathLength="100" d="M50 4 89.8 27v46L50 96 10.2 73V27z"/>
+      <path class="bh-run b" pathLength="100" d="M50 4 89.8 27v46L50 96 10.2 73V27z"/>
+      <g class="bh-sw"><g transform="translate(33 33) scale(1.4)"><path d="M21 3l-.5 5.5L11 18l-5-5L15.5 3.5z"/><path d="M4.5 14.5l5 5-1.4 1.4-5-5z"/><path d="M3.2 17.8l3 3-2.3 1.9a1 1 0 0 1-1.4 0 1 1 0 0 1 0-1.4z"/></g></g>
+    </svg>
+    <div class="boot-t"><b>Team Tracker LoL</b><span>Chargement</span></div>
+  </div>
+</div>
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
