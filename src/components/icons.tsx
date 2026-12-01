@@ -1,18 +1,20 @@
 /** Icônes SVG reprises de la v60. */
 import type { Side } from "../lib/types";
 
+// Icônes de position du client League of Legends (fichiers position-*.svg du client, via CommunityDragon).
+// La partie « secondaire » garde la demi-opacité d'origine ; la couleur suit le texte (currentColor).
 const RI: Record<string, JSX.Element> = {
-  Top: <><path d="M3 3h18v4H7v14H3z" /><path d="M10 21 21 10v5L15 21z" opacity=".3" /></>,
-  Jungle: <><path d="M12 2l2.6 7L12 13l-2.6-4z" /><path d="M3 5c5 0 8 3 9 8l-2 3C8 12 6 9 3 5z" /><path d="M21 5c-5 0-8 3-9 8l2 3c2-4 4-7 7-11z" /><path d="M12 14l2.5 3L12 22l-2.5-5z" /></>,
-  Mid: <><path d="M3 3h5L3 8z" opacity=".3" /><path d="M21 21h-5l5-5z" opacity=".3" /><path d="M6 21 21 6V3h-3L3 18v3z" /></>,
-  ADC: <><path d="M21 21H3v-4h14V3h4z" /><path d="M3 14 14 3H9L3 9z" opacity=".3" /></>,
-  Support: <><path d="M12 2l2.4 3.6L12 9.2 9.6 5.6z" /><path d="M2 8c4 0 7 1.5 10 5 3-3.5 6-5 10-5-.5 6-4.5 11-10 14C6.5 19 2.5 14 2 8z" /><path d="M12 13v5" stroke="var(--bg,#0e111a)" strokeWidth="1.5" fill="none" /></>,
+  Top: <><path opacity=".45" fillRule="evenodd" d="M21,14H14v7h7V14Zm5-3V26L11.014,26l-4,4H30V7.016Z" /><polygon points="4 4 4.003 28.045 9 23 9 9 23 9 28.045 4.003 4 4" /></>,
+  Jungle: <path fillRule="evenodd" d="M25,3c-2.128,3.3-5.147,6.851-6.966,11.469A42.373,42.373,0,0,1,20,20a27.7,27.7,0,0,1,1-3C21,12.023,22.856,8.277,25,3ZM13,20c-1.488-4.487-4.76-6.966-9-9,3.868,3.136,4.422,7.520,5,12l3.743,3.312C14.215,27.917,16.527,30.451,17,31c4.555-9.445-3.366-20.8-8-28C11.67,9.573,13.717,13.342,13,20Zm8,5a15.271,15.271,0,0,1,0,2l4-4c0.578-4.48,1.132-8.864,5-12C24.712,13.537,22.134,18.854,21,25Z" />,
+  Mid: <><path opacity=".45" fillRule="evenodd" d="M30,12.968l-4.008,4L26,26H17l-4,4H30ZM16.979,8L21,4H4V20.977L8,17,8,8h8.981Z" /><polygon points="25 4 4 25 4 30 9 30 30 9 30 4 25 4" /></>,
+  ADC: <><path opacity=".45" fillRule="evenodd" d="M13,20h7V13H13v7ZM4,4V26.984l3.955-4L8,8,22.986,8l4-4H4Z" /><polygon points="29.997 5.955 25 11 25 25 11 25 5.955 29.997 30 30 29.997 5.955" /></>,
+  Support: <path fillRule="evenodd" d="M26,13c3.535,0,8-4,8-4H23l-3,3,2,7,5-2-3-4h2ZM22,5L20.827,3H13.062L12,5l5,6Zm-5,9-1-1L13,28l4,3,4-3L18,13ZM11,9H0s4.465,4,8,4h2L7,17l5,2,2-7Z" />,
 };
 
 export function RoleIcon({ role }: { role: string }) {
   if (!RI[role]) return <>{role || "?"}</>;
   return (
-    <svg className="rico" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label={role}>
+    <svg className="rico" viewBox="0 0 34 34" fill="currentColor" role="img" aria-label={role}>
       <title>{role}</title>
       {RI[role]}
     </svg>

@@ -692,11 +692,41 @@ button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; fon
   .tabbar button { position: relative; }
   .tabbar span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* Place pour la barre : contenu, notifications, badge Netlify déplacé au-dessus */
+  /* Place pour la barre : contenu et notifications */
   #root main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
   .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
-  #nl-badge-frame { bottom: calc(70px + env(safe-area-inset-bottom)) !important; }
   .dro .tabbar { visibility: hidden; }
 }
 @keyframes umIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .umenu-p { animation: none; } }
+
+/* ==================================================================
+   Game sur téléphone : lignes réduites, détail au toucher
+   ================================================================== */
+.mu-more { display: none; }
+@media (max-width: 760px) {
+  .mu.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .mu-more { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; margin-top: 2px; border: 0; border-radius: 6px; background: transparent; color: var(--mut); }
+  .mu-more svg { width: 16px; height: 16px; transition: transform .2s; }
+  .mu.open .mu-more { color: var(--ac); }
+  .mu.open .mu-more svg { transform: rotate(180deg); }
+
+  /* Ligne réduite : portrait + KDA seulement */
+  .mu.tap:not(.open) .hf .lo,
+  .mu.tap:not(.open) .hf .its,
+  .mu.tap:not(.open) .hf .kd span { display: none; }
+  .mu.tap:not(.open) .hf.wb { grid-template-columns: auto auto; justify-content: center; align-items: center; row-gap: 4px; padding: 6px; }
+  .mu.tap:not(.open) .hf.wb > .pt { grid-column: 1; grid-row: 1; }
+  .mu.tap:not(.open) .hf.wb.r > .pt { grid-column: 2; }
+  .mu.tap:not(.open) .hf.wb > .kd { grid-column: 1 / -1; grid-row: 2; }
+
+  /* Ligne ouverte : tout le détail, plus le nom du champion et KP / CS */
+  .mu.open .hf { box-shadow: 0 0 0 1px var(--ac); }
+  .mu.open .hf.wb > .nm { display: block; grid-column: 1 / -1; grid-row: 4; text-align: center; font-size: 12px; }
+  .mu.open .hf .kd span { display: block; font-size: 11px; color: var(--mut); white-space: normal; }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) { .mu-more svg { transition: none; } }
+
+/* Badge « Powered by Netlify » injecté par Netlify sur l'offre gratuite : masqué.
+   Le script de Netlify reste chargé, seule l'iframe du badge est cachée. */
+#nl-badge-frame { display: none !important; }

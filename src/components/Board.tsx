@@ -163,6 +163,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
   const pl = (p: Pick) => S.players.find((x) => x.id === p.pid) || { role: "", name: "?", id: "" };
   const ob = spl(g.bo), eb = spl(g.bt);
   const patch = gpch(s, g);
+  const [open, setOpen] = useState<number | null>(null);
   return (
     <div className="gm">
       <div className="gh">
@@ -186,12 +187,21 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
         {g.picks.map((p, j) => {
           const P = pl(p);
           const e = E[j] || NOPICK;
+          const isOpen = open === j;
+          // Téléphone : ligne réduite (portrait + KDA) ; un appui sur la ligne affiche le détail (sorts, runes, items…).
+          const toggle = (ev: React.MouseEvent) => {
+            if ((ev.target as HTMLElement).closest("a, button, select, label, input")) return;
+            setOpen(isOpen ? null : j);
+          };
           return (
-            <div className="mu" key={j}>
+            <div className={`mu tap${isOpen ? " open" : ""}`} key={j} onClick={toggle}>
               <Half name={P.name} pid={P.id} p={p} t={tk} sd={side} dur={g.dur} cmvp={!!g.mvp && g.mvp === p.pid} />
               <div className="rc">
                 <span className="ri"><RoleIcon role={P.role} /></span>
                 {(p.g || e.g) ? <small className={`gd ${gdc(gdif[j])}`}>{fD(gdif[j])}</small> : null}
+                <button type="button" className="mu-more" aria-expanded={isOpen} aria-label={`${isOpen ? "Masquer" : "Afficher"} le détail de ${P.name}`} onClick={() => setOpen(isOpen ? null : j)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>
               </div>
               <Half name="Adversaire" p={e} t={ek} rev sd={os} dur={g.dur} cmvp={!!g.mvp && g.mvp === "e:" + p.pid} />
             </div>
