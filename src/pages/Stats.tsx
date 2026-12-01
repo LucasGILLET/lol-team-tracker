@@ -12,6 +12,7 @@ import { avgPhases, goldShareByPhase, kpByPhase } from "../lib/phases";
 import { RoleIcon, UiIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 import { Carousel } from "../components/Carousel";
+import { DraftStats } from "../components/DraftStats";
 
 const css = (o: Record<string, string | number>) => o as React.CSSProperties;
 const rc = (v: number) => (v >= 50 ? "var(--ok)" : "var(--ko)");
@@ -102,6 +103,7 @@ function TeamStats() {
       </div>
       <ShareCharts />
       <PhaseCard />
+      <DraftStats />
       <div className="pp-card" style={{ marginBottom: 14 }}>
         <h2>Adversaire</h2>
         <div className="pp-list">
