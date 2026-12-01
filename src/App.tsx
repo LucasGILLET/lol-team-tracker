@@ -6,6 +6,7 @@ import { byDate } from "./lib/format";
 import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
 import { Drawer } from "./components/Drawer";
+import { TabBar, UserMenu } from "./components/MobileNav";
 import { logoUrl, TeamLogo } from "./components/TeamLogo";
 import { AuthScreen, ResetScreen } from "./pages/Auth";
 import { Home, PlanningPage } from "./pages/Home";
@@ -153,6 +154,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
           ? <button className="pri" onClick={() => ctx.openDr()}>+ Saisir</button>
           : <button className="pri" onClick={() => ctx.openDr("dispos")}>Mes dispos</button>}
         <button className="who" title="Mon compte" onClick={() => ctx.openDr("compte")}>{me.name}<small>{ROLE_LABEL[me.role]}</small></button>
+        <UserMenu extra={TABS.slice(5)} cur={cur} />
       </header>
       <main id="app">
         <div className="page" key={cur + (sub || "")}>
@@ -165,6 +167,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
           {cur === "admin" && <Admin />}
         </div>
       </main>
+      <TabBar tabs={TABS.slice(0, 5)} cur={cur} />
       <Drawer open={dr.open} tab={dr.tab} editId={dr.editId} onTab={(t) => setDr({ ...dr, tab: t, editId: null })}
         onClose={() => setDr({ ...dr, open: false, editId: null })} />
       {toastMsg && <div key={toastMsg.id} className={`toast ${toastMsg.kind}`} role="status">{toastMsg.msg}</div>}

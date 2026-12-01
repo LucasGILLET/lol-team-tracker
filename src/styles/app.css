@@ -658,3 +658,45 @@ button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; fon
 .lgf { align-items: center; flex-wrap: wrap; }
 .lgf-p { flex: none; width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 20px; color: #fff; background: linear-gradient(140deg, #6b97ff, var(--ac) 55%, #3057d6); }
 .lgf .small { flex-basis: 100%; }
+
+/* ==================================================================
+   Navigation téléphone : barre d'onglets en bas + menu du compte
+   ================================================================== */
+.tabbar, .umenu { display: none; }
+@media (max-width: 760px) {
+  #nav { display: none !important; }
+  .top { flex-wrap: nowrap; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); }
+  .top .pri { padding: 7px 12px; white-space: nowrap; }
+
+  .umenu { display: block; position: relative; flex: none; }
+  .umenu-b { width: 36px; height: 36px; padding: 0; border-radius: 50%; font-weight: 800; color: var(--fg); background: var(--pn2); border: 1px solid var(--bd); }
+  .umenu-b.on, .umenu-b[aria-expanded="true"] { border-color: var(--ac); box-shadow: 0 0 0 2px rgba(79,131,255,.3); }
+  .umenu-p { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; min-width: 210px; padding: 6px; display: flex; flex-direction: column; background: var(--pn); border: 1px solid var(--bd); border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.55); animation: umIn .15s ease-out; }
+  .umenu-h { display: flex; flex-direction: column; padding: 8px 12px 10px; border-bottom: 1px solid var(--bd); margin-bottom: 4px; }
+  .umenu-h small { color: var(--mut); font-size: 12px; }
+  .umenu-p button { text-align: left; background: none; border: 0; padding: 11px 12px; border-radius: 9px; font-weight: 600; color: var(--fg); }
+  .umenu-p button:hover, .umenu-p button.on { background: rgba(79,131,255,.12); }
+  .umenu-p .umenu-out { color: var(--ko); }
+
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(14,17,26,.97); border-top: 1px solid var(--bd);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  }
+  .tabbar button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px 4px; background: none; border: 0; border-radius: 10px; color: var(--mut); font-size: 11px; font-weight: 700; -webkit-tap-highlight-color: transparent; }
+  .tabbar svg { width: 23px; height: 23px; }
+  .tabbar button.on { color: var(--fg); }
+  .tabbar button.on svg { color: var(--ac); }
+  .tabbar button.on::before { content: ""; position: absolute; top: 0; width: 26px; height: 3px; border-radius: 0 0 3px 3px; background: var(--ac); }
+  .tabbar button { position: relative; }
+  .tabbar span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Place pour la barre : contenu, notifications, badge Netlify déplacé au-dessus */
+  #root main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  #nl-badge-frame { bottom: calc(70px + env(safe-area-inset-bottom)) !important; }
+  .dro .tabbar { visibility: hidden; }
+}
+@keyframes umIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .umenu-p { animation: none; } }
