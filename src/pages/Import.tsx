@@ -112,8 +112,9 @@ export function ImportPage() {
     for (const { name, j } of items) {
       if (isSummary(j)) {
         const dup = games.some((g) => g.gameId === j.gameId) || newG.some((g) => g.gameId === j.gameId);
-        // Export en un clic : les parties déjà importées (ou déjà dans la liste) sont ignorées sans message.
-        if (fromScript && (known.has(j.gameId) || dup)) continue;
+        // Export en un clic : une partie déjà dans la liste est ignorée sans message ; une partie déjà importée
+        // est proposée à « Compléter » (données ajoutées depuis), comme avec les fichiers déposés.
+        if (fromScript && dup) continue;
         if (known.has(j.gameId)) { if (!refresh.some((g) => g.gameId === j.gameId) && !again.some((g) => g.gameId === j.gameId)) again.push(j); }
         else if (dup) sk.push(`${name} : en double`);
         else newG.push(j);
@@ -365,7 +366,7 @@ export function ImportPage() {
                 <button className="lnk" onClick={() => void pollInbox(true)}>Vérifier maintenant</button> · <button className="lnk" onClick={() => setWait(null)}>Arrêter d’attendre</button>
               </>
             ) : (
-              <>Exporte les parties perso récentes du client LoL de ce PC et les ajoute ici, sans fichier à déposer. Les parties déjà importées sont ignorées.
+              <>Exporte les parties perso récentes du client LoL de ce PC et les ajoute ici, sans fichier à déposer. Les parties déjà importées peuvent être complétées avec les données qui leur manquent.
                 Première fois : double-clique sur <code>scripts/Installer l’export en un clic.bat</code> dans le dossier du projet.</>
             )}
           </div>
