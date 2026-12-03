@@ -2,8 +2,8 @@
  * Détail d'un joueur sur une game : ses chiffres (KDA, or, dégâts, vision…) sur cette game,
  * comparés à sa moyenne sur ses autres games et à son vis-à-vis.
  */
-import { useEffect, useMemo, useRef } from "react";
-import { createPortal } from "react-dom";
+import { useMemo } from "react";
+import { Modal } from "./Modal";
 import { useApp } from "../lib/ctx";
 import { avgOf, fmtNum, GROUPS, METRICS, type Metric } from "../lib/gameMetrics";
 import { plRows, type PlRow } from "../lib/stats";
@@ -13,16 +13,6 @@ export function PlayerGameDetail({ s, g, gi, j, head, onClose }: {
   s: Series; g: Game; gi: number; j: number; head?: React.ReactNode; onClose: () => void;
 }) {
   const { S, nav } = useApp();
-  const x = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const last = document.activeElement as HTMLElement | null;
-    x.current?.focus({ preventScroll: true });
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", k);
-    const ov = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", k); document.body.style.overflow = ov; if (last?.isConnected) last.focus({ preventScroll: true }); };
-  }, [onClose]);
   const p = g.picks[j];
   const pl = S.players.find((x) => x.id === p.pid);
   const row: PlRow = useMemo(() => ({
@@ -45,11 +35,8 @@ export function PlayerGameDetail({ s, g, gi, j, head, onClose }: {
     return { txt: fmtNum(d, m.dec, true), cls: tiny ? "eq" : better ? "up" : "dn" };
   };
 
-  // Rendu dans <body> : un parent de la ligne (filtre, flou…) piégerait sinon la popup dans la page.
-  return createPortal(
-    <div className="gdm on" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="gdm-c pgd" role="dialog" aria-modal="true" aria-label={`${pl?.name || "Joueur"} sur la game ${gi + 1}`}>
-      <button ref={x} className="gdm-x" onClick={onClose} aria-label="Fermer">✕</button>
+  return (
+    <Modal className="pgd" label={`${pl?.name || "Joueur"} sur la game ${gi + 1}`} onClose={onClose}>
       <h2>{pl?.name || "Joueur"}{p.champ ? ` · ${p.champ}` : ""}</h2>
       <div className="gdm-s">
         Game {gi + 1} contre {s.opp} · {g.win ? "victoire" : "défaite"} · {p.k} / {p.d} / {p.a}
@@ -89,8 +76,6 @@ export function PlayerGameDetail({ s, g, gi, j, head, onClose }: {
         })}
       </div>
       {pl && <button type="button" className="lnk pgd-all" onClick={() => { onClose(); nav("stats", pl.id); }}>Toutes ses stats ›</button>}
-    </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { Game, GameEvent } from "../lib/types";
+import { Figures } from "./Figures";
 
 const BLUE = "#3d6df2", RED = "#e5484d";
 const DRAKE: Record<string, [string, string]> = {
@@ -196,6 +197,15 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
           </span>
         ))}
       </div>
+      <Figures caption="Kills par tranche de 5 minutes, puis objectifs dans l’ordre"
+        head={["Moment", team, opp]}
+        rows={[
+          ...Array.from({ length: Math.ceil(N / 5) }, (_, i) => {
+            const a = i * 5, b = Math.min(N, a + 5), n = (us: boolean) => kills.filter((e) => e.us === us && e.t >= a * 60 && e.t < b * 60).length;
+            return [`${a}–${b} min`, `${n(true)} kills`, `${n(false)} kills`];
+          }),
+          ...objs.map((e) => [mmss(e.t), e.us ? objName(e) : "", e.us ? "" : objName(e)]),
+        ]} />
     </div>
   );
 }

@@ -3,26 +3,15 @@
  * écart d'or entre les deux équipes minute par minute (au-dessus de zéro : nous menons).
  */
 import { useEffect, useId, useRef, useState } from "react";
-import { fT } from "../lib/format";
-import type { Game, Pick } from "../lib/types";
+import { fD, fT, nf } from "../lib/format";
+import { Figures } from "./Figures";
+import { goldLead } from "../lib/gold";
+import type { Game } from "../lib/types";
+
 
 const BLUE = "#3d6df2", RED = "#e5484d";
 const k = (v: number) => (Math.abs(v) >= 1000 ? `${(Math.abs(v) / 1000).toFixed(1).replace(".", ",")} k` : String(Math.round(Math.abs(v))));
 const signed = (v: number) => (Math.round(v) === 0 ? "0" : (v > 0 ? "+" : "−") + k(v));
-
-/** Or total de chaque équipe à chaque minute ; null si l'or minute par minute manque pour un joueur. */
-export function goldLead(g: Game): { m: number; us: number; them: number; d: number }[] | null {
-  const E = g.epicks || [];
-  const ok = (l: Pick[]) => l.length > 0 && l.every((p) => p.gf && p.gf.length > 1);
-  if (!ok(g.picks) || !ok(E)) return null;
-  const len = Math.min(...[...g.picks, ...E].map((p) => p.gf!.length));
-  const out = [];
-  for (let m = 0; m < len; m++) {
-    const us = g.picks.reduce((t, p) => t + (p.gf![m] || 0), 0), them = E.reduce((t, p) => t + (p.gf![m] || 0), 0);
-    out.push({ m, us, them, d: us - them });
-  }
-  return out;
-}
 
 export function GoldLeadChart({ g, team, opp }: { g: Game; team: string; opp: string }) {
   const box = useRef<HTMLDivElement>(null);
@@ -109,6 +98,8 @@ export function GoldLeadChart({ g, team, opp }: { g: Game; team: string; opp: st
           </div>
         )}
       </div>
+      <Figures head={["Minute", team, opp, "Écart"]}
+        rows={data.slice(1).map((d) => [d.m, nf(d.us), nf(d.them), d.d === 0 ? "0" : fD(d.d)])} />
     </div>
   );
 }

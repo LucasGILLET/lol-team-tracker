@@ -1,0 +1,233 @@
+/**
+ * Pool de champions d'un joueur (Stats > joueur) : confort, en apprentissage, à éviter,
+ * avec ses résultats sur chaque champion. Le joueur gère le sien ; le coach gère celui de tous.
+ */
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { useApp } from "../lib/ctx";
+import { canonChamp, champById } from "../lib/dd";
+import { atRole, mergeProfiles, metaKey, type ChampStat, type Profile } from "../lib/prep";
+import { loadProfiles, type Progress } from "../lib/soloq";
+import { ApiError } from "../lib/api";
+import { plRows } from "../lib/stats";
+import type { PoolEntry, PoolTier } from "../lib/types";
+import { Badge } from "./Champ";
+import { ChampInput } from "./ChampInput";
+
+const TIERS: { k: PoolTier; l: string; d: string }[] = [
+  { k: "confort", l: "Confort", d: "Prêt à le jouer en match" },
+  { k: "apprentissage", l: "En apprentissage", d: "À travailler en scrim" },
+  { k: "eviter", l: "À éviter", d: "Pas en ce moment" },
+];
+
+export function PoolCard({ pid }: { pid: string }) {
+  const { S, me, can, patchState, toast } = useApp();
+  const pl = S.players.find((p) => p.id === pid);
+  const pool = pl?.pool || [];
+  const edit = can("coach") || me.playerId === pid;
+  const [champ, setChamp] = useState("");
+  const [tier, setTier] = useState<PoolTier>("confort");
+  const [busy, setBusy] = useState(false);
+  const solo = useSoloQ(pl?.riotId ? [pl.riotId, ...(pl.alts || [])] : [], S.region);
+  if (!pl || (!pool.length && !edit)) return null;
+  // SoloQ du joueur à son poste (tous ses comptes), par champion.
+  const R = solo.profile ? atRole(solo.profile, pl.role) : null;
+  const soloOf = new Map<string, ChampStat>((R?.champs || []).map((c) => [metaKey(champById(c.c)), c]));
+
+  // Résultats du joueur sur chaque champion (selon les filtres de la page).
+  const st: Record<string, { n: number; w: number }> = {};
+  plRows(S, pid).forEach((r) => { const o = (st[r.p.champ] ||= { n: 0, w: 0 }); o.n++; if (r.win) o.w++; });
+
+  const save = async (next: PoolEntry[]) => {
+    const prev = pool;
+    patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, pool: next } : p)) }));
+    setBusy(true);
+    try { await api("PUT", `/api/players/${encodeURIComponent(pid)}/pool`, { pool: next }); }
+    catch (e) {
+      patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, pool: prev } : p)) }));
+      toast((e as Error).message, "err");
+    } finally { setBusy(false); }
+  };
+  const add = () => {
+    const c = canonChamp(champ.trim());
+    if (!c) return;
+    void save([...pool.filter((x) => x.champ.toLowerCase() !== c.toLowerCase()), { champ: c, tier }]);
+    setChamp("");
+  };
+
+  return (
+    <div className="pp-card pool" style={{ marginBottom: 14 }}>
+      <h2>Pool de champions</h2>
+      <div className="pool-c">
+        {TIERS.map((t) => {
+          const l = pool.filter((x) => x.tier === t.k);
+          return (
+            <div key={t.k} className={"pool-t " + t.k}>
+              <div className="pool-h"><b>{t.l}</b><span className="mut small">{t.d}</span></div>
+              {l.length ? (
+                <ul>
+                  {l.map((x) => {
+                    const o = st[x.champ];
+                    return (
+                      <li key={x.champ}>
+                        <Badge c={x.champ} />
+                        <span className="pool-n"><b>{x.champ}</b>
+                          <small className="mut">Scrims : {o ? `${o.n} game${o.n > 1 ? "s" : ""} · ${Math.round((100 * o.w) / o.n)} %` : "pas encore joué"}</small>
+                          {R && <small className="mut">SoloQ : {soloLine(soloOf.get(metaKey(x.champ)))}</small>}
+                        </span>
+                        {edit && (
+                          <span className="pool-a">
+                            <select aria-label={`Classer ${x.champ}`} value={x.tier} disabled={busy}
+                              onChange={(e) => void save(pool.map((y) => (y.champ === x.champ ? { ...y, tier: e.target.value as PoolTier } : y)))}>
+                              {TIERS.map((u) => <option key={u.k} value={u.k}>{u.l}</option>)}
+                            </select>
+                            <button type="button" className="lnk" disabled={busy} aria-label={`Retirer ${x.champ}`}
+                              onClick={() => void save(pool.filter((y) => y.champ !== x.champ))}>✕</button>
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : <p className="mut small">—</p>}
+            </div>
+          );
+        })}
+      </div>
+      <RealPool pl={pl} pool={pool} solo={solo} R={R} edit={edit} busy={busy}
+        onSet={(champ, t) => void save([...pool.filter((y) => metaKey(y.champ) !== metaKey(champ)), { champ, tier: t }])} />
+      {edit && (
+        <form className="pool-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
+          <ChampInput value={champ} onChange={setChamp} placeholder="Ajouter un champion" />
+          <select aria-label="Catégorie" value={tier} onChange={(e) => setTier(e.target.value as PoolTier)}>
+            {TIERS.map((u) => <option key={u.k} value={u.k}>{u.l}</option>)}
+          </select>
+          <button type="submit" className="pri" disabled={busy || !champ.trim()}>Ajouter</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ pool réel (soloQ)
+const DAY = 864e5;
+const ago = (t?: number) => {
+  if (!t) return "";
+  const d = Math.floor((Date.now() - t) / DAY);
+  return d <= 0 ? "aujourd'hui" : d === 1 ? "hier" : `il y a ${d} j`;
+};
+const soloLine = (c?: ChampStat) => c ? `${c.n} game${c.n > 1 ? "s" : ""} · ${Math.round((100 * c.w) / c.n)} %${c.last ? ` · ${ago(c.last)}` : ""}` : "pas joué en 3 mois";
+
+interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; run: () => void; stop: () => void }
+
+/**
+ * Profil soloQ d'un joueur (tous ses comptes). Une première étape est faite tout de suite :
+ * si tout est déjà gardé en base, c'est immédiat ; sinon la suite se lance à la demande (elle peut prendre des minutes).
+ */
+function useSoloQ(ids: string[], region?: string): Solo {
+  const [st, setSt] = useState<Omit<Solo, "run" | "stop">>({ state: "idle" });
+  const stopped = useRef(false);
+  const key = ids.join("|");
+  const go = async (once: boolean) => {
+    stopped.current = false;
+    setSt((x) => ({ ...x, state: "loading", prog: undefined }));
+    try {
+      const r = await loadProfiles(ids, { depth: "full", region, once, stop: () => stopped.current, onProgress: (prog) => setSt((x) => ({ ...x, prog })) });
+      if (stopped.current) return;
+      const profile = mergeProfiles(ids.map((id) => r.profiles[id]));
+      setSt({ state: r.complete ? "done" : "partial", profile: r.complete ? profile : undefined, eta: r.eta });
+    } catch (e) {
+      setSt(e instanceof ApiError && e.status === 503 ? { state: "off" } : { state: "err", msg: (e as Error).message });
+    }
+  };
+  useEffect(() => {
+    if (!ids.length) return;
+    void go(true);
+    return () => { stopped.current = true; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { ...st, run: () => void go(false), stop: () => { stopped.current = true; setSt((x) => ({ ...x, state: "partial" })); } };
+}
+
+const TIER_L: Record<PoolTier, string> = { confort: "confort", apprentissage: "en apprentissage", eviter: "à éviter" };
+
+function RealPool({ pl, pool, solo, R, edit, busy, onSet }: {
+  pl: { name: string; role: string; riotId: string }; pool: PoolEntry[]; solo: Solo; R: ReturnType<typeof atRole> | null;
+  edit: boolean; busy: boolean; onSet: (champ: string, t: PoolTier) => void;
+}) {
+  if (!pl.riotId || solo.state === "off") return null;
+  const head = <h3 className="pool-rh">Pool réel en soloQ <span className="mut small">· 3 derniers mois, au poste {pl.role}</span></h3>;
+  if (solo.state === "idle" || (solo.state === "loading" && !solo.prog)) return <div className="pool-r">{head}<p className="mut small">Lecture des parties…</p></div>;
+  if (solo.state === "err") return <div className="pool-r">{head}<p className="mut small">SoloQ indisponible : {solo.msg}</p></div>;
+  if (solo.state !== "done" || !R || !solo.profile) {
+    const p = solo.prog;
+    return (
+      <div className="pool-r">
+        {head}
+        {solo.state === "loading" && p ? (
+          <div className="prep-pg" role="status" aria-live="polite">
+            <div className="prep-bar"><i style={{ width: `${Math.round((100 * p.done) / Math.max(1, p.total))}%` }} /></div>
+            <span className="mut small">
+              Lecture des parties chez Riot{p.eta >= 60 ? ` · environ ${Math.round(p.eta / 60)} min restantes` : ""}{p.wait > 0 ? ` · reprise dans ${p.wait} s` : ""}
+              {" "}<button type="button" className="lnk" onClick={solo.stop}>Arrêter</button>
+            </span>
+          </div>
+        ) : (
+          <p className="mut small">
+            Ses parties soloQ ne sont pas encore lues{solo.eta && solo.eta >= 60 ? ` (environ ${Math.round(solo.eta / 60)} min la première fois, quelques secondes ensuite)` : ""}.{" "}
+            <button type="button" className="lnk" onClick={solo.run}>Lire ses parties</button>
+          </p>
+        )}
+      </div>
+    );
+  }
+  const tierOf = new Map(pool.map((x) => [metaKey(x.champ), x.tier]));
+  const rows = R.champs.map((c) => ({ c, name: champById(c.c), wr: c.w / c.n, tier: tierOf.get(metaKey(champById(c.c))) }));
+  // Conseils : le pool déclaré face à ce qu'il joue (et gagne) vraiment.
+  const tips: { champ: string; text: string; to?: PoolTier; act?: string }[] = [];
+  for (const r of rows) {
+    if (!r.tier && r.c.n >= 8 && r.wr >= 0.55) tips.push({ champ: r.name, text: `${r.c.n} games à ${Math.round(r.wr * 100)} % en soloQ, absent du pool`, to: "confort", act: "Ajouter en confort" });
+    else if (r.tier === "apprentissage" && r.c.n >= 10 && r.wr >= 0.55) tips.push({ champ: r.name, text: `en apprentissage, mais ${r.c.n} games à ${Math.round(r.wr * 100)} %`, to: "confort", act: "Passer en confort" });
+    else if (r.tier === "confort" && r.c.n >= 8 && r.wr < 0.42) tips.push({ champ: r.name, text: `en confort, mais ${Math.round(r.wr * 100)} % sur ${r.c.n} games`, to: "apprentissage", act: "Passer en apprentissage" });
+    else if (r.tier === "eviter" && r.c.n >= 8 && r.wr >= 0.55) tips.push({ champ: r.name, text: `à éviter, mais ${r.c.n} games à ${Math.round(r.wr * 100)} %`, to: "apprentissage", act: "Passer en apprentissage" });
+  }
+  // Champions confort qu'il ne joue plus.
+  const played = new Map(rows.map((r) => [metaKey(r.name), r.c]));
+  const stale = pool.filter((x) => x.tier === "confort").map((x) => ({ x, c: played.get(metaKey(x.champ)) }))
+    .filter(({ c }) => !c || !c.last || Date.now() - c.last > 21 * DAY);
+  const accounts = solo.profile.accounts?.length || 1;
+  return (
+    <div className="pool-r">
+      {head}
+      <p className="mut small">
+        {R.games} games {pl.role}{R.games ? ` · ${Math.round((100 * R.wins) / R.games)} % de victoires` : ""}
+        {accounts > 1 ? ` · ${accounts} comptes additionnés` : ""}
+      </p>
+      {rows.length ? (
+        <ol className="prep-ch pool-rc">
+          {rows.slice(0, 24).map((r) => {
+            const label = `${r.name} : ${soloLine(r.c)}${r.tier ? ` · ${TIER_L[r.tier]} dans le pool` : " · pas dans le pool"}`;
+            return (
+              <li key={r.c.c} className={r.tier ? "t-" + r.tier : ""} title={label} aria-label={label}>
+                <Badge c={r.name} />
+                <small>{r.c.n}<i> · {Math.round(r.wr * 100)}%</i></small>
+              </li>
+            );
+          })}
+        </ol>
+      ) : <p className="mut small">Aucune game {pl.role} sur les 3 derniers mois.</p>}
+      {(stale.length > 0 || tips.length > 0) && (
+        <ul className="pool-tips">
+          {stale.map(({ x, c }) => (
+            <li key={"s" + x.champ} className="warn"><Badge c={x.champ} /><span><b>{x.champ}</b> (confort) : {c?.last ? `pas joué en soloQ depuis ${Math.floor((Date.now() - c.last) / DAY)} jours` : "pas joué en soloQ depuis 3 mois"}</span></li>
+          ))}
+          {tips.slice(0, 6).map((t) => (
+            <li key={"t" + t.champ}><Badge c={t.champ} /><span><b>{t.champ}</b> : {t.text}</span>
+              {edit && t.to && <button type="button" className="lnk" disabled={busy} onClick={() => onSet(t.champ, t.to!)}>{t.act}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mut small pool-lg">Contour : <span className="pool-k confort" /> confort · <span className="pool-k apprentissage" /> apprentissage · <span className="pool-k eviter" /> à éviter · sans contour : pas dans le pool.</p>
+    </div>
+  );
+}

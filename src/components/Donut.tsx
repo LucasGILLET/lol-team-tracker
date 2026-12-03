@@ -1,8 +1,6 @@
 /** Camembert (anneau) de répartition par joueur, avec légende chiffrée et détail au survol. */
 import { useState } from "react";
 
-/** Couleurs par joueur (ordre fixe du roster), validées pour le fond sombre de l'app. */
-export const PLAYER_COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9", "#e66767", "#0ca30c"];
 
 export interface Slice { key: string; name: string; value: number; color: string }
 

@@ -1,8 +1,8 @@
 /** Graphiques de répartition dans l'équipe : or au fil de la partie, et tableau par phase (or + participation aux kills). */
+import { Figures } from "./Figures";
 import { useEffect, useRef, useState } from "react";
 import { goldIncomeShares, PHASES } from "../lib/phases";
 import type { Game } from "../lib/types";
-import { PLAYER_COLORS } from "./Donut";
 
 export interface PhaseRow { key: string; name: string; color: string; gold: (number | null)[]; kp: (number | null)[] }
 
@@ -111,12 +111,9 @@ export function GoldShareChart({ g, names }: { g: Game; names: Record<string, { 
         ))}
         <span className="mut small">Pointillés : 20 % (part égale) · touche un nom pour isoler sa courbe</span>
       </div>
+      <Figures caption="Part de l’or gagné par l’équipe, par tranche de 2 minutes"
+        head={["Minutes", ...pids.map((pid) => names[pid]?.name || "?")]}
+        rows={data.map((d) => [`${Math.max(0, d.m - 1)}–${d.m + 1}`, ...pids.map((pid) => `${Math.round((d.shares.find((s) => s.pid === pid)?.v || 0) * 100)} %`)])} />
     </div>
   );
 }
-
-/** Couleur fixe d'un joueur (même ordre que le roster, comme les camemberts). */
-export const colorOf = (rosterIds: string[], pid: string, fallbackIndex: number) => {
-  const i = rosterIds.indexOf(pid);
-  return PLAYER_COLORS[(i >= 0 ? i : fallbackIndex) % PLAYER_COLORS.length];
-};
