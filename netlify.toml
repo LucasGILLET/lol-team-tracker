@@ -13,3 +13,15 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# En-têtes de sécurité : pas d'affichage du site dans une page d'un autre site, scripts limités au site lui-même,
+# images de Data Dragon (Riot) et polices Google autorisées.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Strict-Transport-Security = "max-age=31536000"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ddragon.leagueoflegends.com; connect-src 'self' https://ddragon.leagueoflegends.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
