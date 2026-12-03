@@ -4,13 +4,15 @@ import { useApp } from "../lib/ctx";
 import { byDate, fd, fmtOf, pct, res, spch } from "../lib/format";
 import type { Series } from "../lib/types";
 import { Boards } from "../components/Board";
+import { Empty } from "../components/Empty";
 
 export function EmptyScrims() {
   const { can, openDr } = useApp();
   return (
-    <div className="pn empty">Aucun scrim enregistré pour l’instant.
-      {can("coach") && <button className="pri" onClick={() => openDr("scrim")}>Saisir un scrim</button>}
-    </div>
+    <Empty icon="scrims" title="Aucun scrim pour l’instant"
+      action={can("coach") && <button className="pri" onClick={() => openDr("scrim")}>Saisir un scrim</button>}>
+      Chaque scrim saisi ou importé alimente les stats, la draft et la préparation des prochains adversaires.
+    </Empty>
   );
 }
 
@@ -18,6 +20,46 @@ const PatchTag = ({ s }: { s: Series }) => {
   const p = spch(s);
   return p.length ? <span className="fmt pch" title="Patch">Patch {p.join(" / ")}</span> : null;
 };
+
+const GOAL_OK: { k: "yes" | "partial" | "no"; l: string }[] = [{ k: "yes", l: "Atteint" }, { k: "partial", l: "En partie" }, { k: "no", l: "Pas atteint" }];
+
+/** Objectif du scrim et son bilan : le coach coche atteint / en partie / pas atteint et ajoute une note. */
+function GoalReview({ s }: { s: Series }) {
+  const { can, saveSeries } = useApp();
+  const [note, setNote] = useState(s.goalNote || "");
+  const [busy, setBusy] = useState(false);
+  const ok = s.goalOk || "";
+  const save = async (o: Partial<Series>) => {
+    setBusy(true);
+    try { await saveSeries({ ...s, ...o }); } finally { setBusy(false); }
+  };
+  const cur = GOAL_OK.find((x) => x.k === ok);
+  return (
+    <div className={`sgoal${ok ? " gk-" + ok : ""}`}>
+      <b>Objectif</b><span>{s.goal}</span>
+      {can("coach") ? (
+        <>
+          <span className="gk" role="radiogroup" aria-label="Bilan de l’objectif">
+            {GOAL_OK.map((x) => (
+              <button key={x.k} type="button" role="radio" aria-checked={ok === x.k} disabled={busy} className={ok === x.k ? "on " + x.k : ""}
+                onClick={() => void save({ goalOk: ok === x.k ? "" : x.k })}>{x.l}</button>
+            ))}
+          </span>
+          {ok && (
+            <input className="gk-n" placeholder="Note sur l’objectif (ce qui a marché, ce qui manque…)" value={note} maxLength={500}
+              onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note.trim() !== (s.goalNote || "")) void save({ goalNote: note.trim() }); }}
+              onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+          )}
+        </>
+      ) : (
+        <>
+          {cur && <span className={"gk-b " + cur.k}>{cur.l}</span>}
+          {s.goalNote && <span className="gk-t mut">{s.goalNote}</span>}
+        </>
+      )}
+    </div>
+  );
+}
 
 function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boolean; onToggle: (o: boolean) => void; tournoi?: boolean; game?: number }) {
   const { can, openDr } = useApp();
@@ -42,10 +84,10 @@ function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boo
         <span className="fmt">BO{fmtOf(s)}</span>
         <PatchTag s={s} />
         <span className={r.win ? "W" : r.draw ? "" : "L"}>{r.w}–{r.l}</span>
-        <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "W" : "L"}</i>)}</span>
+        <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "V" : "D"}</i>)}</span>
         {can("coach") && <button onClick={(e) => { e.preventDefault(); openDr(tournoi ? "tournoi" : "scrim", s.id); }}>Modifier</button>}
       </summary>
-      {s.goal ? <p className="sgoal"><b>Objectif</b>{s.goal}</p> : null}
+      {s.goal ? <GoalReview s={s} /> : null}
       {s.notes ? <p className="mut">{s.notes}</p> : null}
       <div className="lz">{(open || seen) && <Boards s={s} initial={game} />}</div>
     </details>
@@ -91,6 +133,7 @@ export function Scrims({ focus }: { focus?: string }) {
         {can("coach") && <button className="pri" onClick={() => openDr("scrim")}>+ Saisir un scrim</button>}
       </div>
       {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />) : <EmptyScrims />}
+      {list.length > 0 && list.length < 4 && can("coach") && <button type="button" className="add-more" onClick={() => openDr("scrim")}>+ Saisir le prochain scrim</button>}
     </>
   );
 }
@@ -135,9 +178,10 @@ export function Tournois({ focus }: { focus?: string }) {
         </div>
       )}
       {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} tournoi open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />) : (
-        <div className="pn empty">Aucun match de tournoi ou de ligue enregistré pour l’instant.
-          {can("coach") && <button className="pri" onClick={() => openDr("tournoi")}>Saisir un match</button>}
-        </div>
+        <Empty icon="tournois" title="Aucun match officiel pour l’instant"
+          action={can("coach") && <button className="pri" onClick={() => openDr("tournoi")}>Saisir un match</button>}>
+          Les matchs de tournoi et de ligue sont suivis à part des scrims, avec leur propre bilan par compétition.
+        </Empty>
       )}
     </>
   );

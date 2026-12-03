@@ -1,39 +1,61 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "./lib/api";
-import { Ctx, roleAtLeast, ROLE_LABEL, type AppCtx, type DrTab } from "./lib/ctx";
+import { clearSnapshot, isNetworkError, loadSnapshot, saveSnapshot, type Snapshot } from "./lib/offline";
+import { Ctx, roleAtLeast, type AppCtx, type DrTab } from "./lib/ctx";
 import { CHAMPS, loadDD, loadItems, splash } from "./lib/dd";
 import { byDate } from "./lib/format";
 import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
 import { Drawer } from "./components/Drawer";
 import { Loader } from "./components/Loader";
-import { TabBar, UserMenu } from "./components/MobileNav";
+import { NavIcon, TabBar, UserMenu } from "./components/MobileNav";
 import { logoUrl, TeamLogo } from "./components/TeamLogo";
 import { AuthScreen, ResetScreen } from "./pages/Auth";
 import { Home, PlanningPage } from "./pages/Home";
 import { Scrims, Tournois } from "./pages/SeriesList";
-import { Stats } from "./pages/Stats";
-import { ImportPage } from "./pages/Import";
-import { Admin } from "./pages/Admin";
+// Pages chargées à la demande : l'ouverture de l'app ne télécharge que l'essentiel.
+const Stats = lazy(() => import("./pages/Stats").then((m) => ({ default: m.Stats })));
+const ImportPage = lazy(() => import("./pages/Import").then((m) => ({ default: m.ImportPage })));
+const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
+const Prep = lazy(() => import("./pages/Prep").then((m) => ({ default: m.Prep })));
 
 interface Session { me: Me | null; setupNeeded: boolean }
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [err, setErr] = useState("");
+  const [offline, setOffline] = useState<Snapshot | null>(null);
   useEffect(() => {
     void loadDD().then(loadItems);
-    api<Session>("GET", "/api/session").then(setSession).catch((e) => setErr((e as Error).message));
+    api<Session>("GET", "/api/session").then(setSession).catch(async (e) => {
+      // Pas de connexion : on ouvre la dernière version gardée sur l'appareil, en lecture seule.
+      const snap = isNetworkError(e) ? await loadSnapshot() : null;
+      if (snap) setOffline(snap); else setErr((e as Error).message);
+    });
   }, []);
+  useEffect(() => {
+    if (!offline) return;
+    const back = () => location.reload();
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [offline]);
+  if (offline) return <Shell me={{ ...offline.me, role: "player" }} offlineAt={offline.at} initial={offline.S} onLogout={() => location.reload()} />;
   if (err) return <div className="auth"><div className="auth-card"><h1>Serveur injoignable</h1><p className="err">{err}</p></div></div>;
   if (!session) return <Loader label="Connexion" />;
   const resetToken = new URLSearchParams(location.search).get("reset");
   if (resetToken) return <ResetScreen token={resetToken} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
   if (!session.me) return <AuthScreen setupNeeded={session.setupNeeded} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
-  return <Shell me={session.me} onLogout={() => setSession({ me: null, setupNeeded: false })} />;
+  return <Shell me={session.me} onLogout={() => { void clearSnapshot(); setSession({ me: null, setupNeeded: false }); }} />;
 }
 
-const TAB_LIST: Tab[] = ["home", "planning", "scrims", "tournois", "stats", "import", "admin"];
+/** Remplace (ou ajoute) une série dans l'état, à sa place dans l'ordre des dates. */
+function withSeries(st: TeamState, s: Series): TeamState {
+  const drop = (l: Series[]) => l.filter((x) => x.id !== s.id);
+  const put = (l: Series[]) => [...drop(l), s].sort(byDate);
+  return s.kind === "tournoi" ? { ...st, scrims: drop(st.scrims), tournois: put(st.tournois) } : { ...st, scrims: put(st.scrims), tournois: drop(st.tournois) };
+}
+
+const TAB_LIST: Tab[] = ["home", "planning", "scrims", "tournois", "stats", "prep", "import", "admin"];
 
 /** Page courante d'après l'adresse : /planning, /stats/<joueur>, /scrims/<série>:<game>… (l'Aperçu est à la racine /). */
 const parsePath = (): { tab: Tab; sub?: string } => {
@@ -43,8 +65,8 @@ const parsePath = (): { tab: Tab; sub?: string } => {
 };
 const pathOf = (tab: Tab, sub?: string) => (tab === "home" ? "/" : "/" + tab + (sub ? "/" + encodeURIComponent(sub) : ""));
 
-function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
-  const [S, setS] = useState<TeamState | null>(null);
+function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => void; offlineAt?: number; initial?: TeamState }) {
+  const [S, setS] = useState<TeamState | null>(initial || null);
   const [loadErr, setLoadErr] = useState("");
   const [route, setRoute] = useState(parsePath);
   const [dr, setDr] = useState<{ open: boolean; tab: DrTab; editId: string | null }>({ open: false, tab: "scrim", editId: null });
@@ -53,14 +75,28 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const can = useCallback((r: MemberRole) => roleAtLeast(me.role, r), [me.role]);
   const toast = useCallback((msg: string, kind: "ok" | "err" = "ok") => setToast({ msg, kind, id: Date.now() }), []);
   const reload = useCallback(async () => {
-    try { setS(await api<TeamState>("GET", "/api/state")); setLoadErr(""); }
-    catch (e) {
+    if (offlineAt) return;
+    try {
+      setS(await api<TeamState>("GET", "/api/state")); setLoadErr("");
+    } catch (e) {
       if (e instanceof ApiError && e.status === 401) onLogout();
       else setLoadErr((e as Error).message);
     }
-  }, [onLogout]);
+  }, [onLogout, offlineAt]);
 
   useEffect(() => { void reload(); }, [reload]);
+  // Copie pour la lecture hors ligne, à jour après chaque changement (enregistrement, dispos…).
+  useEffect(() => {
+    if (!S || offlineAt) return;
+    const t = window.setTimeout(() => void saveSnapshot(me, S), 1500);
+    return () => window.clearTimeout(t);
+  }, [S, me, offlineAt]);
+  useEffect(() => {
+    // Pages chargées à la demande : téléchargées en arrière-plan une fois l'app ouverte (navigation plus rapide, et dispo hors ligne).
+    if (offlineAt) return;
+    const t = window.setTimeout(() => { void import("./pages/Stats"); if (roleAtLeast(me.role, "coach")) void import("./pages/Import"); if (me.role === "admin") void import("./pages/Admin"); }, 4000);
+    return () => window.clearTimeout(t);
+  }, [offlineAt, me.role]);
   useEffect(() => {
     // Boutons Précédent / Suivant du navigateur
     const f = () => setRoute(parsePath());
@@ -86,8 +122,10 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
     openDr: (t, editId) => setDr((d) => ({ open: true, tab: t || d.tab, editId: editId || null })),
     saveSeries: async (s: Series) => {
       try {
-        await api("PUT", "/api/series", { ...s, id: s.id || undefined });
-        await reload();
+        const r = await api<{ id: string; series?: Series }>("PUT", "/api/series", { ...s, id: s.id || undefined });
+        // La série enregistrée remplace l'ancienne dans la liste : pas besoin de tout recharger.
+        if (r.series) setS((st) => (st ? withSeries(st, r.series!) : st));
+        else await reload();
       } catch (e) { toast((e as Error).message, "err"); throw e; }
     },
     logout: async () => { try { await api("POST", "/api/logout"); } finally { onLogout(); } },
@@ -117,6 +155,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
     else if (tab === "home") c = top[0] || "";
     else if (tab === "stats") c = top[1] || top[0] || "";
     else if (tab === "planning") c = top[2] || pickOf(CHAMPS, 41);
+    else if (tab === "prep") c = pickOf(CHAMPS, 13);
     else if (tab === "import") c = pickOf(CHAMPS, 7);
     else if (tab === "admin") c = pickOf(CHAMPS, 23);
     if (!sp) sp = splash(c || pickOf(top.slice(0, 8), tab.length));
@@ -146,7 +185,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
   if (loadErr) return <div className="auth"><div className="auth-card"><h1>Erreur</h1><p className="err">{loadErr}</p><button onClick={() => void reload()}>Réessayer</button></div></div>;
   if (!S || !ctx) return <Loader label="Chargement des données" />;
 
-  const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
+  const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"], ["prep", "Prépa"]];
   if (can("coach")) TABS.push(["import", "Importer"]);
   if (can("admin")) TABS.push(["admin", "Admin"]);
   const cur: Tab = TABS.some(([k]) => k === tab) ? tab : "home";
@@ -156,24 +195,32 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
       <header className="top">
         <div className="brand"><TeamLogo className="" team={S.team} v={S.logo} /><span>{S.team}</span></div>
         <nav id="nav">
-          {TABS.map(([k, v]) => <button key={k} className={k === cur ? "on" : ""} onClick={() => { nav(k); window.scrollTo(0, 0); }}>{v}</button>)}
+          {TABS.slice(0, 6).map(([k, v]) => <button key={k} className={k === cur ? "on" : ""} aria-current={k === cur ? "page" : undefined} onClick={() => { nav(k); window.scrollTo(0, 0); }}><NavIcon tab={k} />{v}</button>)}
         </nav>
         {can("coach")
           ? <button className="pri" onClick={() => ctx.openDr()}>+ Saisir</button>
           : <button className="pri" onClick={() => ctx.openDr("dispos")}>Mes dispos</button>}
-        <button className="who" title="Mon compte" onClick={() => ctx.openDr("compte")}>{me.name}<small>{ROLE_LABEL[me.role]}</small></button>
-        <UserMenu extra={TABS.slice(5)} cur={cur} />
+        <UserMenu extra={TABS.slice(5)} cur={cur} mobileOnly={["prep"]} />
       </header>
+      {offlineAt && (
+        <div className="offl" role="status">
+          Hors ligne : données du {new Date(offlineAt).toLocaleDateString("fr-FR")} à {new Date(offlineAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, en lecture seule.
+          <button type="button" className="lnk" onClick={() => location.reload()}>Réessayer</button>
+        </div>
+      )}
       <main id="app">
+        <Suspense fallback={<div className="page-ld" role="status" aria-label="Chargement" />}>
         <div className="page" key={cur + (sub || "")}>
           {cur === "home" && <Home />}
           {cur === "planning" && <PlanningPage />}
           {cur === "scrims" && <Scrims focus={sub} />}
           {cur === "tournois" && <Tournois focus={sub} />}
           {cur === "stats" && <Stats sub={sub} />}
+          {cur === "prep" && <Prep sub={sub} />}
           {cur === "import" && <ImportPage />}
           {cur === "admin" && <Admin />}
         </div>
+        </Suspense>
       </main>
       <TabBar tabs={TABS.slice(0, 5)} cur={cur} />
       <Drawer open={dr.open} tab={dr.tab} editId={dr.editId} onTab={(t) => setDr({ ...dr, tab: t, editId: null })}

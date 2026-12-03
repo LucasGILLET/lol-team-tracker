@@ -1,10 +1,9 @@
 /** Aperçu : bandeau d'équipe, planning en bref, derniers résultats. Onglet Planning : la semaine complète. */
 import { useEffect, useState } from "react";
 import { useApp } from "../lib/ctx";
-import { byDate, DAYS, fd, fmtOf, isoD, pct, plural, res, shD, SLOTS } from "../lib/format";
+import { byDate, DAYS, fd, isoD, plural, res, shD, SLOTS } from "../lib/format";
 import { chId } from "../lib/dd";
 import type { Planned } from "../lib/types";
-import { Boards } from "../components/Board";
 import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
@@ -56,7 +55,7 @@ export function Home() {
             <div className="h2-fm">
               <small>Forme récente</small>
               <div className="form">
-                {G.length ? G.slice(-10).map((g, i) => <i key={i} className={g.win ? "fw" : "fl"} title={g.s.opp}>{g.win ? "W" : "L"}</i>)
+                {G.length ? G.slice(-10).map((g, i) => <i key={i} className={g.win ? "fw" : "fl"} title={g.s.opp}>{g.win ? "V" : "D"}</i>)
                   : <span className="mut">Aucune game enregistrée</span>}
               </div>
             </div>
@@ -104,7 +103,7 @@ function Recent() {
             <em className={t ? "m" : "s"}>{t ? "MATCH" : "SCRIM"}</em>
             <b className="lr-o">{s.opp}</b>
             <span className="lr-sc">{r.w}–{r.l}</span>
-            <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "W" : "L"}</i>)}</span>
+            <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "V" : "D"}</i>)}</span>
             <span className="lr-ch">{last?.picks.map((p, i) => (p.champ ? <Badge key={i} c={p.champ} /> : null))}</span>
             {mvp ? <span className="lr-mvp">★ {mvp}</span> : null}
             <span className="lr-go" aria-hidden="true">›</span>
@@ -125,6 +124,8 @@ export function PlanningPage() {
 function Poster({ compact }: { compact?: boolean }) {
   const { S, roster, me, can, nav, openDr } = useApp();
   const [wkOff, setWk] = useState(0);
+  // Téléphone : le détail des dispos d'un créneau s'affiche au toucher.
+  const [openSlot, setOpenSlot] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
     // Rafraîchit « aujourd'hui » quand on revient sur l'onglet un autre jour.
@@ -182,6 +183,7 @@ function Poster({ compact }: { compact?: boolean }) {
       <em>{rel(e.date)} · {fd(e.date)}{e.time ? ` · ${e.time.replace(":", "h")}` : ""}</em>
       {e.goal && <small className="pz-goal">Objectif : {e.goal}</small>}
       {e.opgg && <a className="pz-og" href={e.opgg} target="_blank" rel="noopener noreferrer">op.gg de l’adversaire ↗</a>}
+      <button type="button" className="pz-prep" onClick={() => { nav("prep", e.id); window.scrollTo(0, 0); }}>Préparer ce {e.kind === "tournoi" ? "match" : "scrim"}</button>
     </div>
   );
   const none = (lbl: string, sub: string, btn: JSX.Element | null) => (
@@ -299,6 +301,7 @@ function Poster({ compact }: { compact?: boolean }) {
                     ) : <span>BO{p.fmt}</span>}
                     {p.goal && <span className="pz-gl">🎯 {p.goal}</span>}
                     {p.opgg && <a className="pz-og" href={p.opgg} target="_blank" rel="noopener noreferrer" title="op.gg de l’équipe adverse">op.gg ↗</a>}
+                    {!rr && <button className="pz-ed" title="Préparer" aria-label={`Préparer ${p.opp}`} onClick={() => { nav("prep", p.id); window.scrollTo(0, 0); }}>⚔</button>}
                     {can("coach") && <button className="pz-ed" title="Modifier" aria-label={`Modifier ${p.opp}`} onClick={edit}>✎</button>}
                   </div>
                 );
@@ -315,9 +318,11 @@ function Poster({ compact }: { compact?: boolean }) {
             {x.slots.map((c, si) => {
               const isTop = !topDone && !x.matches.length && bestSc > 0 && c.sc === bestSc;
               if (isTop) topDone = true;
-              const cls = `pz-s${n && c.ok === n ? " full" : n && c.ok + c.may === n ? " near" : ""}${isTop ? " top" : ""}`;
+              const id = `${x.key}-${si}`;
+              const cls = `pz-s${n && c.ok === n ? " full" : n && c.ok + c.may === n ? " near" : ""}${isTop ? " top" : ""}${openSlot === id ? " open" : ""}`;
               return (
-                <div key={si} className={cls} data-l={SLOTS[si].slice(0, 3)} title={`${c.ok}/${n} dispos${c.may ? `, ${c.may} peut-être` : ""}`}>
+                <div key={si} className={cls} data-l={SLOTS[si].slice(0, 3)} title={`${c.ok}/${n} dispos${c.may ? `, ${c.may} peut-être` : ""}`}
+                  onClick={() => setOpenSlot(openSlot === id ? "" : id)}>
                   <span className="pz-p">
                     {roster.map((p, j) => <i key={p.id} className={AVN[c.v[j]]} title={`${p.name} : ${AVT[c.v[j]]}`}><RoleIcon role={p.role} /></i>)}
                   </span>

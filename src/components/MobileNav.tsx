@@ -1,8 +1,8 @@
 /**
- * Navigation sur téléphone :
- * - une barre d'onglets fixée en bas (les 5 pages principales, à portée de pouce) ;
- * - un menu du compte dans l'en-tête (Mon compte, Importer, Admin, déconnexion).
- * Sur grand écran, ces deux éléments sont masqués : le menu d'onglets de l'en-tête reste utilisé.
+ * Navigation :
+ * - téléphone : une barre d'onglets fixée en bas (les 5 pages principales, à portée de pouce) ;
+ * - bureau : les mêmes onglets, avec leurs icônes, dans l'en-tête ;
+ * - partout : un menu du compte en haut à droite (Importer, Admin, Mon compte, déconnexion).
  */
 import { useEffect, useRef, useState } from "react";
 import { ROLE_LABEL, useApp } from "../lib/ctx";
@@ -16,7 +16,19 @@ const ICONS: Partial<Record<Tab, JSX.Element>> = {
   scrims: <><path d="M14.5 4H20v5.5L9.5 20 4 14.5z" {...P} /><path d="m7 12 5 5M4 20l2.5-2.5" {...P} /></>,
   tournois: <><path d="M8 4h8v5a4 4 0 0 1-8 0z" {...P} /><path d="M8 6H4.5v1.5A3.5 3.5 0 0 0 8 11M16 6h3.5v1.5A3.5 3.5 0 0 1 16 11" {...P} /><path d="M12 13v4M8.5 20.5h7M10 17h4l.5 3.5h-5z" {...P} /></>,
   stats: <><path d="M4 20V4M4 20h16" {...P} /><path d="M8 16v-4M12 16V8M16 16v-6" {...P} /></>,
+  prep: <><circle cx="12" cy="12" r="8.5" {...P} /><circle cx="12" cy="12" r="4.5" {...P} /><circle cx="12" cy="12" r=".8" {...P} /></>,
+  import: <><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5" {...P} /><path d="M4 16v2.5A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2V16" {...P} /></>,
+  admin: <><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z" {...P} /><path d="m9 12 2 2 4-4" {...P} /></>,
 };
+
+const ME = <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4" {...P} /><path d="M4.5 20.5c1.2-3.8 4-5.5 7.5-5.5s6.3 1.7 7.5 5.5" {...P} /></svg>;
+const OUT = <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H14M10 12h10M16.5 8.5 20 12l-3.5 3.5" {...P} /></svg>;
+const DL = <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" {...P} /><path d="M11 18.5h2" {...P} /></svg>;
+
+/** Icône d'une page (rien si elle n'en a pas). */
+export function NavIcon({ tab }: { tab: Tab }) {
+  return ICONS[tab] ? <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true">{ICONS[tab]}</svg> : null;
+}
 
 /** Barre d'onglets du bas (téléphone). */
 export function TabBar({ tabs, cur }: { tabs: [Tab, string][]; cur: Tab }) {
@@ -34,8 +46,8 @@ export function TabBar({ tabs, cur }: { tabs: [Tab, string][]; cur: Tab }) {
   );
 }
 
-/** Bouton du compte dans l'en-tête (téléphone) et son menu. */
-export function UserMenu({ extra, cur }: { extra: [Tab, string][]; cur: Tab }) {
+/** Bouton du compte en haut à droite et son menu. `mobileOnly` : pages déjà dans l'en-tête sur bureau. */
+export function UserMenu({ extra, cur, mobileOnly = [] }: { extra: [Tab, string][]; cur: Tab; mobileOnly?: Tab[] }) {
   const { me, nav, openDr, logout } = useApp();
   const ins = useInstall();
   const [open, setOpen] = useState(false);
@@ -52,16 +64,17 @@ export function UserMenu({ extra, cur }: { extra: [Tab, string][]; cur: Tab }) {
   const act = (f: () => void) => () => { setOpen(false); f(); };
   return (
     <div className="umenu" ref={box}>
-      <button className={`umenu-b${extra.some(([k]) => k === cur) ? " on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label="Menu du compte" onClick={() => setOpen(!open)}>{ini}</button>
+      <button className={`umenu-b${extra.some(([k]) => k === cur) ? (mobileOnly.includes(cur) ? " on-m" : " on") : ""}`} aria-haspopup="menu" aria-expanded={open}
+        aria-label={`Menu du compte (${me.name})`} title={`${me.name} · ${ROLE_LABEL[me.role]}`} onClick={() => setOpen(!open)}>{ini}</button>
       {open && (
         <div className="umenu-p" role="menu">
           <div className="umenu-h"><b>{me.name}</b><small>{ROLE_LABEL[me.role]}</small></div>
           {extra.map(([k, label]) => (
-            <button key={k} role="menuitem" className={k === cur ? "on" : ""} onClick={act(() => { nav(k); window.scrollTo(0, 0); })}>{label}</button>
+            <button key={k} role="menuitem" className={[k === cur && "on", mobileOnly.includes(k) && "um-mo"].filter(Boolean).join(" ") || undefined} onClick={act(() => { nav(k); window.scrollTo(0, 0); })}><NavIcon tab={k} />{label}</button>
           ))}
-          <button role="menuitem" onClick={act(() => openDr("compte"))}>Mon compte</button>
-          {ins.canPrompt && <button role="menuitem" className="umenu-ins" onClick={act(() => void ins.install())}>Installer l’application</button>}
-          <button role="menuitem" className="umenu-out" onClick={act(() => void logout())}>Se déconnecter</button>
+          <button role="menuitem" onClick={act(() => openDr("compte"))}>{ME}Mon compte</button>
+          {ins.canPrompt && <button role="menuitem" className="umenu-ins" onClick={act(() => void ins.install())}>{DL}Installer l’application</button>}
+          <button role="menuitem" className="umenu-out" onClick={act(() => void logout())}>{OUT}Se déconnecter</button>
         </div>
       )}
     </div>
