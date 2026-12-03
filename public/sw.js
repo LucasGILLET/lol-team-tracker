@@ -9,7 +9,7 @@
  * Augmenter les numéros de version pour tout vider.
  */
 const IMG = "ddragon-img-v1";
-const APP = "app-v1";
+const APP = "app-v2";
 const SHELL = "/";
 const MAX_IMG = 1200;
 const MAX_ASSETS = 60;
@@ -17,7 +17,10 @@ const MAX_ASSETS = 60;
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const c = await caches.open(APP);
-    try { await c.addAll([SHELL, "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png"]); } catch { /* hors ligne à l'installation : rempli plus tard */ }
+    try {
+      await c.addAll(["/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png"]);
+      await keepShell(c, await fetch(SHELL));
+    } catch { /* hors ligne à l'installation : rempli plus tard */ }
     await self.skipWaiting();
   })());
 });
@@ -50,7 +53,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith((async () => {
       try {
         const res = await fetch(req);
-        if (res.ok) { const copy = res.clone(); event.waitUntil(caches.open(APP).then((c) => c.put(SHELL, copy))); }
+        if (res.ok) { const copy = res.clone(); event.waitUntil(caches.open(APP).then((c) => keepShell(c, copy))); }
         return res;
       } catch {
         return (await caches.match(SHELL)) || Response.error();
@@ -82,6 +85,21 @@ self.addEventListener("fetch", (event) => {
     })());
   }
 });
+
+/**
+ * Garde la page de l'app et les fichiers qu'elle charge (/assets/…) : sans eux, l'app ne s'ouvrirait pas hors ligne
+ * (à la première visite, ces fichiers sont téléchargés avant que le service worker ne soit actif).
+ */
+async function keepShell(cache, res) {
+  if (!res.ok) return;
+  const html = await res.clone().text();
+  await cache.put(SHELL, res);
+  const urls = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+  for (const u of urls) {
+    if (await cache.match(u)) continue;
+    try { const r = await fetch(u); if (r.ok) await cache.put(u, r); } catch { /* réessayé à la prochaine ouverture */ }
+  }
+}
 
 async function ddragon(event, url) {
   const cache = await caches.open(IMG);
