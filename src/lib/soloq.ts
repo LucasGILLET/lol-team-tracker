@@ -16,6 +16,8 @@ interface Step { profiles: Record<string, Profile>; wait: number; have: number; 
  */
 export async function loadProfiles(ids: string[], opts: {
   depth: Depth; region?: string; once?: boolean; stop?: () => boolean; onProgress?: (p: Progress) => void;
+  /** Bouton « Mettre à jour » : relire chez Riot ce qui a été lu avant ce moment (ms). */
+  since?: number;
 }): Promise<{ profiles: Record<string, Profile>; complete: boolean; eta: number }> {
   const all = [...new Set(ids)];
   const got: Record<string, Profile> = {};
@@ -23,7 +25,7 @@ export async function loadProfiles(ids: string[], opts: {
   for (let round = 0; round < 500 && !opts.stop?.(); round++) {
     const rest = all.filter((x) => !got[x]);
     if (!rest.length) break;
-    const r = await api<Step>("POST", "/api/prep/step", { players: rest.slice(0, 10), region: opts.region, depth: opts.depth });
+    const r = await api<Step>("POST", "/api/prep/step", { players: rest.slice(0, 10), region: opts.region, depth: opts.depth, since: opts.since });
     Object.assign(got, r.profiles);
     const done = Math.min(all.length, Object.keys(got).length + (r.need ? r.have / r.need : 0));
     // Temps restant : une requête par partie, et la clé Riot en permet 100 toutes les 2 minutes.

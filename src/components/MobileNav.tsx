@@ -23,6 +23,7 @@ const ICONS: Partial<Record<Tab, JSX.Element>> = {
 
 const ME = <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4" {...P} /><path d="M4.5 20.5c1.2-3.8 4-5.5 7.5-5.5s6.3 1.7 7.5 5.5" {...P} /></svg>;
 const OUT = <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H14M10 12h10M16.5 8.5 20 12l-3.5 3.5" {...P} /></svg>;
+const SYNC = <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5" {...P} /><path d="M17.8 3.5v3.7h-3.7M6.2 20.5v-3.7h3.7" {...P} /></svg>;
 const DL = <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" {...P} /><path d="M11 18.5h2" {...P} /></svg>;
 
 /** Icône d'une page (rien si elle n'en a pas). */
@@ -48,7 +49,7 @@ export function TabBar({ tabs, cur }: { tabs: [Tab, string][]; cur: Tab }) {
 
 /** Bouton du compte en haut à droite et son menu. `mobileOnly` : pages déjà dans l'en-tête sur bureau. */
 export function UserMenu({ extra, cur, mobileOnly = [] }: { extra: [Tab, string][]; cur: Tab; mobileOnly?: Tab[] }) {
-  const { me, nav, openDr, logout } = useApp();
+  const { me, nav, openDr, logout, reload, toast } = useApp();
   const ins = useInstall();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -72,6 +73,7 @@ export function UserMenu({ extra, cur, mobileOnly = [] }: { extra: [Tab, string]
           {extra.map(([k, label]) => (
             <button key={k} role="menuitem" className={[k === cur && "on", mobileOnly.includes(k) && "um-mo"].filter(Boolean).join(" ") || undefined} onClick={act(() => { nav(k); window.scrollTo(0, 0); })}><NavIcon tab={k} />{label}</button>
           ))}
+          <button role="menuitem" onClick={act(() => { void reload().then(() => toast("Données à jour.")); })}>{SYNC}Actualiser les données</button>
           <button role="menuitem" onClick={act(() => openDr("compte"))}>{ME}Mon compte</button>
           {ins.canPrompt && <button role="menuitem" className="umenu-ins" onClick={act(() => void ins.install())}>{DL}Installer l’application</button>}
           <button role="menuitem" className="umenu-out" onClick={act(() => void logout())}>{OUT}Se déconnecter</button>

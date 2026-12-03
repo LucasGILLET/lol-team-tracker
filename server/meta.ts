@@ -59,8 +59,9 @@ export function buildMeta(rows: Row[]): ProMeta {
   };
 }
 
-export async function proMeta(): Promise<ProMeta> {
-  const hit = await cacheGet<ProMeta>(KEY);
+/** `fresh` : relire Leaguepedia sans attendre la fin des 12 h. */
+export async function proMeta(fresh = false): Promise<ProMeta> {
+  const hit = fresh ? undefined : await cacheGet<ProMeta>(KEY);
   if (hit) return hit;
   const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   const rows = (await Promise.all([page(since, 0), page(since, 500)])).flat();

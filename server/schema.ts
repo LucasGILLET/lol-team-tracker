@@ -123,6 +123,8 @@ create table if not exists riot_cache (
   data       jsonb not null,
   expires_at timestamptz not null
 );
+-- Date de lecture chez Riot : un bouton « Mettre à jour » relit ce qui est plus ancien que le clic.
+alter table riot_cache add column if not exists updated_at timestamptz not null default now();
 
 -- Export en un clic : ticket temporaire (haché) donné au script d'export local, et parties envoyées par ce script
 -- en attente sur la page Importer.

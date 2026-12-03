@@ -1305,3 +1305,9 @@ a.rv-t:hover { text-decoration: underline; }
 /* En-têtes de colonnes : plus lisibles sur fond sombre */
 .ob-h, .pz-hd, .pgd-c thead th, .mtable thead th { color: #aeb6d0; font-weight: 700; }
 .pool-go { display: inline-block; margin-left: 6px; padding: 5px 12px; font-size: 13px; }
+/* Boutons « Mettre à jour » */
+.pool-up { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.pool-upb, .upb { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12.5px; font-weight: 700; border-radius: 8px; background: transparent; border: 1px solid var(--bd); color: var(--fg); }
+.pool-upb svg, .upb svg { width: 14px; height: 14px; color: var(--ac); }
+.pool-upb:hover, .upb:hover { border-color: var(--ac); }
+.prep-up { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }

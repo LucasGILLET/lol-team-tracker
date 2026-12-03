@@ -58,9 +58,16 @@ export function sampleIds(ids: string[], max = SAMPLE): string[] {
 }
 
 // ------------------------------------------------------------------ cache en base
-export async function cacheGet<T>(key: string): Promise<T | undefined> {
-  const r = await (await db()).query<{ data: T }>("select data from riot_cache where key = $1 and expires_at > now()", [key]);
-  return r.length ? r[0].data : undefined;
+/** Entrée gardée et date de sa lecture chez Riot (ms). `since` : ignorée si lue avant (bouton « Mettre à jour »). */
+export async function cacheEntry<T>(key: string, since?: number): Promise<{ data: T; at: number } | undefined> {
+  const r = await (await db()).query<{ data: T; at: string | number }>(
+    "select data, (extract(epoch from updated_at) * 1000)::bigint as at from riot_cache where key = $1 and expires_at > now()", [key]);
+  if (!r.length) return undefined;
+  const at = Number(r[0].at);
+  return since && at < since ? undefined : { data: r[0].data, at };
+}
+export async function cacheGet<T>(key: string, since?: number): Promise<T | undefined> {
+  return (await cacheEntry<T>(key, since))?.data;
 }
 /** Plusieurs clés en une seule requête (la base en ligne répond en dizaines de ms par requête). */
 export async function cacheGetMany<T>(keys: string[]): Promise<Map<string, T>> {
@@ -71,7 +78,7 @@ export async function cacheGetMany<T>(keys: string[]): Promise<Map<string, T>> {
 export async function cachePut(key: string, data: unknown, ttl: number) {
   await (await db()).query(
     `insert into riot_cache (key, data, expires_at) values ($1, $2::jsonb, now() + ($3 || ' seconds')::interval)
-     on conflict (key) do update set data = excluded.data, expires_at = excluded.expires_at`,
+     on conflict (key) do update set data = excluded.data, expires_at = excluded.expires_at, updated_at = now()`,
     [key, JSON.stringify(data), String(ttl)]);
 }
 export async function cachePrune() {
@@ -138,10 +145,10 @@ export async function account(riotId: string, region: string, b: Budget): Promis
 }
 
 /** Icône d'invocateur et niveau d'un compte (gardés 24 h). */
-export async function summoner(puuid: string, region: string, b: Budget): Promise<{ icon: number; level: number } | null> {
+export async function summoner(puuid: string, region: string, b: Budget, since?: number): Promise<{ icon: number; level: number } | null> {
   const plat = PLATFORM[region] || "euw1";
   const k = `summ:${plat}:${puuid}`;
-  const hit = await cacheGet<{ icon: number; level: number }>(k);
+  const hit = await cacheGet<{ icon: number; level: number }>(k, since);
   if (hit) return hit;
   const r = await riot<{ profileIconId: number; summonerLevel: number }>(plat, `/lol/summoner/v4/summoners/by-puuid/${puuid}`, b);
   if (!r) return null;
@@ -151,11 +158,11 @@ export async function summoner(puuid: string, region: string, b: Budget): Promis
 }
 
 /** Vérifie un Riot ID : existe-t-il, avec quelle écriture officielle et quelle icône. */
-export async function checkRiotId(riotId: string, region: string, b: Budget) {
+export async function checkRiotId(riotId: string, region: string, b: Budget, since?: number) {
   try {
     const a = await account(riotId, region, b);
     if (!a) return { found: false as const };
-    const s = await summoner(a.puuid, region, b).catch(() => null);
+    const s = await summoner(a.puuid, region, b, since).catch(() => null);
     return { found: true as const, riotId: a.name, icon: s?.icon ?? null, level: s?.level ?? null };
   } catch (e) {
     if (e instanceof RetryLater) throw new RiotError(429, "Trop de requêtes Riot, réessaie dans une minute.");
@@ -183,6 +190,8 @@ export interface Profile {
   total: number;
   /** Champions joués à chaque poste (TOP, JUNGLE, MIDDLE, BOTTOM, UTILITY). */
   roleChamps: Record<string, ChampStat[]>;
+  /** Date de lecture de la liste des parties chez Riot (ms). */
+  at?: number;
 }
 
 interface Part { p: string; c: string; r: string; w: boolean; k: number; d: number; a: number }
@@ -198,7 +207,8 @@ export function splitRiotId(id: string): [string, string] | null {
 /**
  * Avance le profil d'un joueur. Renvoie le profil s'il est complet, sinon l'avancement (et l'attente demandée par Riot).
  */
-export async function playerStep(riotId: string, region: string, b: Budget, depth: Depth = "fast"):
+/** `since` (ms) : relit chez Riot le classement, la maîtrise et la liste des parties lus avant cette date. */
+export async function playerStep(riotId: string, region: string, b: Budget, depth: Depth = "fast", since?: number):
   Promise<{ done: true; profile: Profile } | { done: false; have: number; need: number }> {
   const plat = PLATFORM[region] || "euw1", reg = REGIONAL[region] || "europe", accHost = ACCOUNT_HOST[reg];
   const id = splitRiotId(riotId);
@@ -216,11 +226,12 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
 
     // 2. Classement, maîtrise, liste des parties classées
     const lKey = `league:${plat}:${puuid}`, mKey = `mast:${plat}:${puuid}`, iKey = `ids90:${reg}:${puuid}`;
-    let league = await cacheGet<{ queueType: string; tier: string; rank: string; leaguePoints: number; wins: number; losses: number }[]>(lKey);
+    let league = await cacheGet<{ queueType: string; tier: string; rank: string; leaguePoints: number; wins: number; losses: number }[]>(lKey, since);
     if (!league && b.ok) { league = (await riot<typeof league>(plat, `/lol/league/v4/entries/by-puuid/${puuid}`, b)) || []; await cachePut(lKey, league, TTL.league); }
-    let mast = await cacheGet<{ championId: number; championPoints: number; championLevel: number; lastPlayTime: number }[]>(mKey);
+    let mast = await cacheGet<{ championId: number; championPoints: number; championLevel: number; lastPlayTime: number }[]>(mKey, since);
     if (!mast && b.ok) { mast = (await riot<typeof mast>(plat, `/lol/champion-mastery/v4/champion-masteries/by-puuid/${puuid}/top?count=10`, b)) || []; await cachePut(mKey, mast, TTL.mastery); }
-    let ids = await cacheGet<string[]>(iKey);
+    const idsHit = await cacheEntry<string[]>(iKey, since);
+    let ids = idsHit?.data, idsAt = idsHit?.at;
     if (!ids && b.ok) {
       // Liste des parties solo/duo des 3 derniers mois, par pages de 100.
       const since = Math.floor(Date.now() / 1000) - PERIOD_DAYS * 86400;
@@ -232,7 +243,7 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
         if (page.length < 100) { ids = all; break; }
       }
       if (!ids && all.length >= MAX_IDS) ids = all;
-      if (ids) await cachePut(iKey, ids, TTL.ids);
+      if (ids) { await cachePut(iKey, ids, TTL.ids); idsAt = Date.now(); }
     }
     if (!league || !mast || !ids) return { done: false, have: [acc, league, mast, ids].filter(Boolean).length, need };
 
@@ -285,7 +296,7 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
       mastery: mast.map((m) => ({ id: m.championId, pts: m.championPoints, lvl: m.championLevel, last: m.lastPlayTime })),
       form: mine.map((m) => m.x.w),
       lastAt: mine[0]?.at || 0,
-      total: ids.length,
+      total: ids.length, at: idsAt,
     } };
   } catch (e) {
     if (e instanceof RetryLater) return { done: false, have: 0, need };

@@ -21,6 +21,8 @@ export interface Profile {
   roleChamps?: Record<string, ChampStat[]>;
   /** Comptes additionnés dans ce profil (le principal d'abord), s'il y en a plusieurs. */
   accounts?: string[];
+  /** Date de lecture des parties chez Riot (ms). */
+  at?: number;
 }
 
 /** Additionne des stats de champions (même champion sur plusieurs comptes). */
@@ -63,6 +65,7 @@ export function mergeProfiles(list: (Profile | undefined)[]): Profile | undefine
     mastery: [...mast.values()].sort((a, b) => b.pts - a.pts),
     form: latest.form, lastAt: latest.lastAt,
     accounts: ok.map((p) => p.riotId),
+    at: Math.min(...ok.map((p) => p.at || Date.now())),
   };
 }
 

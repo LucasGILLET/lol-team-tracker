@@ -21,14 +21,15 @@ const TIERS: { k: PoolTier; l: string; d: string }[] = [
 ];
 
 export function PoolCard({ pid }: { pid: string }) {
-  const { S, me, can, patchState, toast } = useApp();
+  const { S, me, can, patchState, toast, reload } = useApp();
   const pl = S.players.find((p) => p.id === pid);
   const pool = pl?.pool || [];
   const edit = can("coach") || me.playerId === pid;
   const [champ, setChamp] = useState("");
   const [tier, setTier] = useState<PoolTier>("confort");
   const [busy, setBusy] = useState(false);
-  const solo = useSoloQ(pl?.riotId ? [pl.riotId, ...(pl.alts || [])] : [], S.region);
+  // Après une mise à jour, l'icône d'invocateur a pu changer : les données de l'équipe sont relues.
+  const solo = useSoloQ(pl?.riotId ? [pl.riotId, ...(pl.alts || [])] : [], S.region, () => void reload());
   if (!pl || (!pool.length && !edit)) return null;
   // SoloQ du joueur à son poste (tous ses comptes), par champion.
   const R = solo.profile ? atRole(solo.profile, pl.role) : null;
@@ -116,26 +117,32 @@ const ago = (t?: number) => {
   const d = Math.floor((Date.now() - t) / DAY);
   return d <= 0 ? "aujourd'hui" : d === 1 ? "hier" : `il y a ${d} j`;
 };
+/** Il y a combien de temps, à la minute près (pour « lu chez Riot … »). */
+const since = (t: number) => {
+  const m = Math.floor((Date.now() - t) / 60000);
+  return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.floor(m / 60)} h` : ago(t);
+};
 const soloLine = (c?: ChampStat) => c ? `${c.n} game${c.n > 1 ? "s" : ""} · ${Math.round((100 * c.w) / c.n)} %${c.last ? ` · ${ago(c.last)}` : ""}` : "pas joué en 3 mois";
 
-interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; run: () => void; stop: () => void }
+interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; run: () => void; stop: () => void; update: () => void }
 
 /**
  * Profil soloQ d'un joueur (tous ses comptes). Une première étape est faite tout de suite :
  * si tout est déjà gardé en base, c'est immédiat ; sinon la suite se lance à la demande (elle peut prendre des minutes).
  */
-function useSoloQ(ids: string[], region?: string): Solo {
-  const [st, setSt] = useState<Omit<Solo, "run" | "stop">>({ state: "idle" });
+function useSoloQ(ids: string[], region?: string, onUpdated?: () => void): Solo {
+  const [st, setSt] = useState<Omit<Solo, "run" | "stop" | "update">>({ state: "idle" });
   const stopped = useRef(false);
   const key = ids.join("|");
-  const go = async (once: boolean) => {
+  const go = async (once: boolean, since?: number) => {
     stopped.current = false;
     setSt((x) => ({ ...x, state: "loading", prog: undefined }));
     try {
-      const r = await loadProfiles(ids, { depth: "full", region, once, stop: () => stopped.current, onProgress: (prog) => setSt((x) => ({ ...x, prog })) });
+      const r = await loadProfiles(ids, { depth: "full", region, once, since, stop: () => stopped.current, onProgress: (prog) => setSt((x) => ({ ...x, prog })) });
       if (stopped.current) return;
       const profile = mergeProfiles(ids.map((id) => r.profiles[id]));
       setSt({ state: r.complete ? "done" : "partial", profile: r.complete ? profile : undefined, eta: r.eta });
+      if (since && r.complete) onUpdated?.();
     } catch (e) {
       setSt(e instanceof ApiError && e.status === 503 ? { state: "off" } : { state: "err", msg: (e as Error).message });
     }
@@ -145,8 +152,10 @@ function useSoloQ(ids: string[], region?: string): Solo {
     void go(true);
     return () => { stopped.current = true; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { ...st, run: () => void go(false), stop: () => { stopped.current = true; setSt((x) => ({ ...x, state: "partial" })); } };
+  return { ...st, run: () => void go(false), update: () => void go(false, Date.now()), stop: () => { stopped.current = true; setSt((x) => ({ ...x, state: "partial" })); } };
 }
+
+const SYNC_IC = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5M17.8 3.5v3.7h-3.7M6.2 20.5v-3.7h3.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 const TIER_L: Record<PoolTier, string> = { confort: "confort", apprentissage: "en apprentissage", eviter: "à éviter" };
 
@@ -198,9 +207,13 @@ function RealPool({ pl, pool, solo, R, edit, busy, onSet }: {
   return (
     <div className="pool-r">
       {head}
-      <p className="mut small">
-        {R.games} games {pl.role}{R.games ? ` · ${Math.round((100 * R.wins) / R.games)} % de victoires` : ""}
-        {accounts > 1 ? ` · ${accounts} comptes additionnés` : ""}
+      <p className="mut small pool-up">
+        <span>
+          {R.games} games {pl.role}{R.games ? ` · ${Math.round((100 * R.wins) / R.games)} % de victoires` : ""}
+          {accounts > 1 ? ` · ${accounts} comptes additionnés` : ""}
+          {solo.profile.at ? ` · lu chez Riot ${since(solo.profile.at)}` : ""}
+        </span>
+        <button type="button" className="pool-upb" onClick={solo.update} title="Relire chez Riot les dernières parties, le rang et l’icône">{SYNC_IC}Mettre à jour</button>
       </p>
       {rows.length ? (
         <ol className="prep-ch pool-rc">

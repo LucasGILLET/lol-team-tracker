@@ -166,6 +166,14 @@ describe("préparation (API Riot)", () => {
       const n = calls.length;
       await call("POST", "/api/prep/step", { players: ["Joueur#EUW"] });
       expect(calls.length).toBe(n); // tout vient de la base
+      // « Mettre à jour » : classement, maîtrise et liste des parties relus ; les parties déjà lues restent en base.
+      await new Promise((ok) => setTimeout(ok, 5));
+      const up = await call("POST", "/api/prep/step", { players: ["Joueur#EUW"], since: Date.now() });
+      const again = calls.slice(n);
+      expect(again.some((c) => c.includes("/league/"))).toBe(true);
+      expect(again.some((c) => c.endsWith("/ids"))).toBe(true);
+      expect(again.some((c) => /\/matches\/EUW1_\d$/.test(c))).toBe(false);
+      expect(up.data.profiles["Joueur#EUW"].at).toBeGreaterThan(Date.now() - 60000);
     } finally { vi.stubGlobal("fetch", real); }
   });
   it("analyse rapide puis complète sans relire les parties déjà lues", async () => {

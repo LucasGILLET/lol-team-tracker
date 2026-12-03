@@ -316,6 +316,8 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
     players: z.array(z.string().trim().min(3).max(40)).min(1).max(10),
     region: z.enum(["euw", "eune", "na", "kr", "br", "lan", "las", "oce", "tr", "ru", "jp", "me", "sg", "tw", "vn"]).optional(),
     depth: z.enum(["fast", "full"]).optional(),
+    /** Bouton « Mettre à jour » : relire chez Riot ce qui a été lu avant ce moment (ms). */
+    since: z.number().int().positive().optional(),
   }));
   const region = c.region || (await (await db()).query<{ region: string }>("select region from team where id = 1"))[0]?.region || "euw";
   if (Math.random() < 0.05) await cachePrune();
@@ -324,10 +326,13 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
   let have = 0, need = 0;
   try {
     for (const id of [...new Set(c.players)]) {
-      const r = await playerStep(id, region, b, c.depth || "fast");
+      const since = c.since && c.since <= Date.now() ? c.since : undefined;
+      const r = await playerStep(id, region, b, c.depth || "fast", since);
       if (r.done) profiles[id] = r.profile;
       else { have += r.have; need += r.need; }
     }
+    // Mise à jour demandée : l'icône des joueurs de l'équipe concernés est relue aussi.
+    if (c.since && b.ok) await refreshIcons(region, Object.keys(profiles), c.since);
   } catch (e) {
     if (e instanceof RiotError) throw new HttpError(e.status, e.message);
     throw e;
@@ -336,8 +341,10 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
 });
 
 // Méta pro (picks et bans des games pro récentes), gardée 12 h.
-route("GET", "/api/prep/meta", "player", async () => {
-  try { return json(await proMeta()); }
+route("GET", "/api/prep/meta", "player", async ({ req, me }) => {
+  // ?fresh=1 : relire Leaguepedia tout de suite (coach et admin).
+  const fresh = new URL(req.url).searchParams.get("fresh") === "1" && me.role !== "player";
+  try { return json(await proMeta(fresh)); }
   catch (e) { throw new HttpError(502, `Méta pro indisponible : ${(e as Error).message}`); }
 });
 
@@ -474,16 +481,21 @@ route("PUT", "/api/team", "coach", async ({ req }) => {
   return json({ ok: true });
 });
 
-/** Icône d'invocateur de chaque joueur (si la clé Riot est là) : au mieux, sans bloquer l'enregistrement. */
-async function refreshIcons(region: string) {
+/**
+ * Icône d'invocateur de chaque joueur (si la clé Riot est là) : au mieux, sans bloquer l'enregistrement.
+ * `only` : seulement les joueurs de ces Riot ID ; `since` : relire les icônes lues avant ce moment.
+ */
+async function refreshIcons(region: string, only?: string[], since?: number) {
   if (!process.env.RIOT_API_KEY) return;
   const d = await db();
-  const pls = await d.query<{ id: string; riot_id: string | null }>("select id, riot_id from players where active and riot_id is not null");
+  const want = only && new Set(only.map((x) => x.toLowerCase()));
+  const pls = (await d.query<{ id: string; riot_id: string | null }>("select id, riot_id from players where active and riot_id is not null"))
+    .filter((p) => !want || want.has(p.riot_id!.toLowerCase()));
   const b = new Budget(Date.now() + 5000);
   for (const p of pls) {
     if (!b.ok) break;
     try {
-      const r = await checkRiotId(p.riot_id!, region, b);
+      const r = await checkRiotId(p.riot_id!, region, b, since);
       await d.query("update players set icon = $2 where id = $1", [p.id, r.found ? r.icon : null]);
     } catch { /* Riot indisponible : on garde l'ancienne icône */ }
   }

@@ -28,7 +28,7 @@ const loadLast = (): Saved | null => { try { return JSON.parse(localStorage.getI
 
 export function Prep({ sub }: { sub?: string }) {
   useDD();
-  const { S, roster, toast } = useApp();
+  const { S, roster, toast, can } = useApp();
   const plan = S.planned.find((p) => p.id === sub);
   const last = useMemo(loadLast, []);
   const fromLast = !plan && last;
@@ -44,7 +44,8 @@ export function Prep({ sub }: { sub?: string }) {
   useEffect(() => () => { stop.current = true; }, []);
   // Méta pro (gardée 12 h par le serveur) : si elle ne répond pas, la page marche avec nos scrims seuls.
   const [pro, setPro] = useState<ProMeta | null | "err">(null);
-  useEffect(() => { api<ProMeta>("GET", "/api/prep/meta").then(setPro, () => setPro("err")); }, []);
+  const loadPro = (fresh = false) => { setPro(null); api<ProMeta>("GET", `/api/prep/meta${fresh ? "?fresh=1" : ""}`).then(setPro, () => setPro("err")); };
+  useEffect(() => { loadPro(); }, []);
   const meta = useMemo(() => buildMeta(pro === "err" ? null : pro, S), [pro, S]);
 
   const upcoming = S.planned.filter((p) => p.date >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
@@ -55,8 +56,11 @@ export function Prep({ sub }: { sub?: string }) {
     if (p.opgg) setTheirs(p.opgg);
   };
 
-  const run = async () => {
-    const a = parsePlayers(ours), b = parsePlayers(theirs);
+  /** `again` : « Mettre à jour » une préparation déjà faite (mêmes joueurs, relus chez Riot). */
+  const run = async (again?: Saved) => {
+    const a = again ? { ids: again.ours, region: again.region } : parsePlayers(ours);
+    const b = again ? { ids: again.theirs, region: again.region } : parsePlayers(theirs);
+    const since = again ? Date.now() : undefined;
     if (!a.ids.length || !b.ids.length) { toast("Il faut au moins un joueur de chaque côté.", "err"); return; }
     const bad = [...a.ids, ...b.ids].filter((x) => !x.includes("#"));
     if (bad.length) { toast(`Riot ID incomplet (il manque #TAG) : ${bad.join(", ")}`, "err"); return; }
@@ -68,9 +72,9 @@ export function Prep({ sub }: { sub?: string }) {
     setBusy({ done: 0, total: all.length, wait: 0, eta: 0 });
     try {
       // Quota Riot presque atteint : loadProfiles attend ce que le serveur demande (compte à rebours affiché).
-      const { profiles: got, complete } = await loadProfiles(all, { depth, region, stop: () => stop.current, onProgress: setBusy });
+      const { profiles: got, complete } = await loadProfiles(all, { depth, region, since, stop: () => stop.current, onProgress: setBusy });
       if (stop.current) return;
-      const saved: Saved = { at: Date.now(), opp: opp.trim(), ours: a.ids, theirs: b.ids, region, profiles: got, roles: data?.roles };
+      const saved: Saved = { at: Date.now(), opp: again ? again.opp : opp.trim(), ours: a.ids, theirs: b.ids, region, profiles: got, roles: data?.roles };
       setData(saved);
       try { localStorage.setItem(LAST_KEY, JSON.stringify(saved)); } catch { /* stockage plein */ }
       if (!complete) toast("Certains joueurs n'ont pas pu être chargés, relance pour compléter.", "err");
@@ -131,12 +135,12 @@ export function Prep({ sub }: { sub?: string }) {
           </div>
         )}
       </section>
-      {data && <Result data={data} roster={roster} meta={meta.index} onRoles={(roles) => {
+      {data && <Result data={data} roster={roster} meta={meta.index} busy={!!busy} onUpdate={() => void run(data)} onRoles={(roles) => {
         const n = { ...data, roles };
         setData(n);
         try { localStorage.setItem(LAST_KEY, JSON.stringify(n)); } catch { /* stockage plein */ }
       }} />}
-      <MetaCard pro={pro} index={meta.index} scrimGames={meta.scrimGames} />
+      <MetaCard pro={pro} index={meta.index} scrimGames={meta.scrimGames} onRefresh={can("coach") ? () => loadPro(true) : undefined} />
     </div>
   );
 }
@@ -144,7 +148,9 @@ export function Prep({ sub }: { sub?: string }) {
 // ------------------------------------------------------------------ résultat
 interface Side { id: string; p?: Profile; role: string; name: string; prio: Priority[]; player?: Player }
 
-function Result({ data, roster, meta, onRoles }: { data: Saved; roster: Player[]; meta: MetaIndex; onRoles: (r: Record<string, string>) => void }) {
+function Result({ data, roster, meta, busy, onUpdate, onRoles }: {
+  data: Saved; roster: Player[]; meta: MetaIndex; busy: boolean; onUpdate: () => void; onRoles: (r: Record<string, string>) => void;
+}) {
   const { S } = useApp();
   const byRiot = (id: string) => roster.find((p) => p.riotId && p.riotId.toLowerCase() === id.toLowerCase());
   const mk = (ids: string[], roles: string[]): Side[] => ids.map((id, i) => {
@@ -241,7 +247,10 @@ function Result({ data, roster, meta, onRoles }: { data: Saved; roster: Player[]
         {past.length > 0 && (
           <p className="prep-past">Historique contre {data.opp} : {plural(past.length, "série")}, {pw} game{pw > 1 ? "s" : ""} gagnée{pw > 1 ? "s" : ""} et {pl} perdue{pl > 1 ? "s" : ""} (dernière le {fd(past[0].date)}).</p>
         )}
-        <p className="mut prep-at">Données du {new Date(data.at).toLocaleDateString("fr-FR")} à {new Date(data.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.</p>
+        <p className="mut prep-at prep-up">
+          <span>Données du {new Date(data.at).toLocaleDateString("fr-FR")} à {new Date(data.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.</span>
+          <button type="button" className="upb" disabled={busy} onClick={onUpdate} title="Relire chez Riot les dernières parties et le rang des 10 joueurs">{SYNC_IC}Mettre à jour</button>
+        </p>
       </section>
 
       <section className="card">
@@ -336,7 +345,9 @@ function Card({ s, other, mine, onRole }: { s?: Side; other?: Side; mine?: boole
 }
 
 // ------------------------------------------------------------------ méta du moment
-function MetaCard({ pro, index, scrimGames }: { pro: ProMeta | null | "err"; index: MetaIndex; scrimGames: number }) {
+const SYNC_IC = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5M17.8 3.5v3.7h-3.7M6.2 20.5v-3.7h3.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
+function MetaCard({ pro, index, scrimGames, onRefresh }: { pro: ProMeta | null | "err"; index: MetaIndex; scrimGames: number; onRefresh?: () => void }) {
   const rows = [...index.values()];
   const top = rows.filter((r) => r.pro > 0).sort((a, b) => b.pro - a.pro).slice(0, 12);
   const ours = rows.filter((r) => r.scrim > 0).sort((a, b) => b.scrim - a.scrim).slice(0, 8);
@@ -360,7 +371,10 @@ function MetaCard({ pro, index, scrimGames }: { pro: ProMeta | null | "err"; ind
                   ))}
                 </tbody>
               </table>
-              <p className="mut prep-at">{plural(pro.games, "game")} pro (ligues majeures et secondaires) du {fd(pro.from)} au {fd(pro.to)}, patchs {pro.patches.slice(0, 4).join(", ")}. Source : Leaguepedia.</p>
+              <p className="mut prep-at prep-up">
+                <span>{plural(pro.games, "game")} pro (ligues majeures et secondaires) du {fd(pro.from)} au {fd(pro.to)}, patchs {pro.patches.slice(0, 4).join(", ")}. Source : Leaguepedia.</span>
+                {onRefresh && <button type="button" className="upb" onClick={onRefresh} title="Relire les games pro sur Leaguepedia">{SYNC_IC}Mettre à jour</button>}
+              </p>
             </>
           )}
         </div>
