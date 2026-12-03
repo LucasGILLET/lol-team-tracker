@@ -4,6 +4,10 @@
  */
 import { z } from "zod";
 import { db, type Stmt } from "./db";
+import { Budget, cachePrune, checkRiotId, playerStep, RiotError, type Profile } from "./riot";
+import { proMeta } from "./meta";
+import { DISCORD_RE, discordLine, postDiscord } from "./discord";
+import { Creds, RoleZ, SeriesZ, type SeriesIn } from "./validation";
 import {
   atLeast, checkPassword, clearCookie, currentMember, hashPassword, sessionCookie,
   type Member, type Role,
@@ -38,94 +42,22 @@ const randomToken = () => {
   return Buffer.from(b).toString("base64url");
 };
 
-// ------------------------------------------------------------------ schémas
-const RoleZ = z.enum(["player", "coach", "admin"]);
-const num = z.number().finite();
-const opt = num.nullable().optional();
-const PickZ = z.object({
-  pid: z.string().max(40),
-  champ: z.string().max(40).default(""),
-  k: num.default(0), d: num.default(0), a: num.default(0),
-  cs: num.default(0), g: num.default(0),
-  gd15: opt, gd25: opt, sk: opt, sd: opt, dmg: opt,
-  vs: opt, wp: opt, wk: opt, cw: opt,
-  sp: z.array(z.number().int().min(0).max(99999)).max(2).optional(),
-  rq: z.number().int().min(0).max(999999).nullable().optional(),
-  ru: z.object({
-    k: z.number().int().min(0).max(99999).optional(),
-    p: z.number().int().min(0).max(99999).optional(),
-    s: z.number().int().min(0).max(99999).optional(),
-    l: z.array(z.number().int().min(0).max(99999)).max(9).optional(),
-  }).optional(),
-  lv: z.number().int().min(0).max(30).nullable().optional(),
-  gf: z.array(z.number().int().min(0).max(200000)).max(150).optional(),
-  pos: z.array(z.number().int().min(-1000).max(17000)).max(300).optional(),
-  items: z.array(z.number().int()).max(8).optional(),
-  build: z.array(z.object({ t: num, id: z.number().int() })).max(80).optional(),
-});
-const GameZ = z.object({
-  win: z.boolean(),
-  side: z.enum(["Blue", "Red"]).default("Blue"),
-  dur: z.number().int().min(0).max(4 * 3600).default(0),
-  patch: z.string().max(12).default(""),
-  bo: z.string().max(400).default(""),
-  bt: z.string().max(400).default(""),
-  picks: z.array(PickZ).max(10),
-  epicks: z.array(PickZ).max(10).default([]),
-  lcuGameId: z.number().int().positive().nullable().optional(),
-  mvp: z.string().max(60).default(""),
-  events: z.array(z.object({
-    t: z.number().int().min(0).max(4 * 3600),
-    k: z.string().max(12),
-    us: z.boolean(),
-    a: z.string().max(40).optional(),
-    b: z.string().max(40).optional(),
-    sub: z.string().max(40).optional(),
-    as: z.array(z.string().max(40)).max(5).optional(),
-    x: z.number().int().min(-1000).max(17000).optional(),
-    y: z.number().int().min(-1000).max(17000).optional(),
-  })).max(500).default([]),
-  draft: z.object({
-    s: z.array(z.string().max(40)).length(20),
-    url: z.string().trim().max(300).refine((v) => v === "" || /^https:\/\/[^\s]+$/.test(v), "lien https:// attendu").optional(),
-  }).nullable().optional(),
-});
-const SeriesZ = z.object({
-  id: z.string().max(60).optional(),
-  kind: z.enum(["scrim", "tournoi"]),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date AAAA-MM-JJ attendue"),
-  opp: z.string().trim().min(1, "adversaire requis").max(80),
-  fmt: z.number().int().refine((v) => [1, 3, 5].includes(v), "format 1, 3 ou 5").default(3),
-  patch: z.string().max(12).default(""),
-  side: z.enum(["Blue", "Red"]).default("Blue"),
-  notes: z.string().max(2000).default(""),
-  comp: z.string().max(80).default(""),
-  phase: z.string().max(80).default(""),
-  goal: z.string().max(300).default(""),
-  mvp: z.string().max(60).default(""),
-  games: z.array(GameZ).min(1).max(7),
-});
-type SeriesIn = z.infer<typeof SeriesZ>;
-const Creds = z.object({
-  name: z.string().trim().min(1).max(40),
-  email: z.string().trim().toLowerCase().email().max(120),
-  password: z.string().min(8, "8 caractères minimum").max(200),
-});
-
 // ------------------------------------------------------------------ helpers métier
 function seriesStmts(s: SeriesIn, id: string, by: string): Stmt[] {
   const st: Stmt[] = [[
-    `insert into series (id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp, updated_at, updated_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,$13, now(), $11)
+    `insert into series (id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp, goal_ok, goal_note, updated_at, updated_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,$13,$14,$15, now(), $11)
      on conflict (id) do update set kind=$2, date=$3, opp=$4, fmt=$5, patch=$6, side=$7, notes=$8, comp=$9, phase=$10,
-       goal=$12, mvp=$13, updated_at=now(), updated_by=$11`,
-    [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by, s.goal, s.mvp],
+       goal=$12, mvp=$13, goal_ok=$14, goal_note=$15, updated_at=now(), updated_by=$11`,
+    [id, s.kind, s.date, s.opp, s.fmt, s.patch, s.side, s.notes, s.kind === "tournoi" ? s.comp : "", s.kind === "tournoi" ? s.phase : "", by, s.goal, s.mvp,
+     s.goalOk, s.goalNote],
   ], ["delete from games where series_id = $1", [id]]];
   s.games.forEach((g, i) => st.push([
-    `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events, mvp, draft)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14::jsonb)`,
+    `insert into games (series_id, idx, lcu_game_id, win, side, dur, patch, bo, bt, picks, epicks, events, mvp, draft, review)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14::jsonb,$15::jsonb)`,
     [id, i, g.lcuGameId ?? null, g.win, g.side, g.dur, g.patch, g.bo, g.bt, JSON.stringify(g.picks), JSON.stringify(g.epicks), JSON.stringify(g.events), g.mvp,
-     g.draft && g.draft.s.some(Boolean) ? JSON.stringify(g.draft) : null],
+     g.draft && g.draft.s.some(Boolean) ? JSON.stringify(g.draft) : null,
+     g.review && (g.review.vod || g.review.notes.length) ? JSON.stringify({ ...g.review, notes: [...g.review.notes].sort((a, b) => a.t - b.t) }) : null],
   ]));
   return st;
 }
@@ -141,32 +73,40 @@ async function lcuConflicts(series: SeriesIn[], ownIds: (string | undefined)[]):
   return rows.filter((r) => !own.has(r.series_id)).map((r) => `${r.lcu_game_id} (déjà dans la série contre ${r.opp} du ${r.date})`);
 }
 
-async function loadState() {
+/** Séries avec leurs games, telles que l'app les lit (toutes, ou une seule après un enregistrement). */
+async function loadSeries(id?: string) {
   const q = (await db()).query;
-  const [team] = await q<{ name: string; region: string; logo_v: number; has_logo: boolean }>(
-    "select name, region, logo_v, logo <> '' as has_logo from team where id = 1");
-  const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean }>(
-    "select id, name, role, riot_id, active from players order by sort, id");
-  // Dispos : la semaine type (« 1-2 ») et les dates précises (« 2026-12-01-2 ») à partir de 14 jours en arrière.
-  const av = await q<{ player_id: string; slot: string; status: number }>(
-    `select player_id, slot, status from availability
-     where slot not like '____-__-__-_' or slot >= to_char(now() - interval '14 days', 'YYYY-MM-DD')`);
   const series = await q<{ id: string; kind: string } & Record<string, string | number>>(
-    "select id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp from series order by date, updated_at");
+    `select id, kind, date, opp, fmt, patch, side, notes, comp, phase, goal, mvp, goal_ok as "goalOk", goal_note as "goalNote"
+     from series ${id ? "where id = $1" : ""} order by date, updated_at`, id ? [id] : []);
   const games = await q<Record<string, unknown>>(
-    `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events, mvp, draft
-     from games order by series_id, idx`);
-  const avail: Record<string, Record<string, number>> = {};
-  av.forEach((r) => { (avail[r.player_id] ||= {})[r.slot] = r.status; });
+    `select series_id, lcu_game_id::text as lcu, win, side, dur, patch, bo, bt, picks, epicks, events, mvp, draft, review
+     from games ${id ? "where series_id = $1" : ""} order by series_id, idx`, id ? [id] : []);
   const byS = new Map<string, unknown[]>();
   games.forEach((g) => {
     const ep = ((g.epicks as { champ?: string }[]) || []).map((e) => e.champ).filter(Boolean).join(", ");
     const list = byS.get(g.series_id as string) || [];
     list.push({ win: g.win, side: g.side, dur: g.dur, patch: g.patch, bo: g.bo, bt: g.bt, ep,
-      picks: g.picks, epicks: g.epicks, lcuGameId: g.lcu ? Number(g.lcu) : null, events: g.events || [], mvp: g.mvp || "", draft: g.draft || null });
+      picks: g.picks, epicks: g.epicks, lcuGameId: g.lcu ? Number(g.lcu) : null, events: g.events || [], mvp: g.mvp || "", draft: g.draft || null,
+      ...(g.review ? { review: g.review } : {}) });
     byS.set(g.series_id as string, list);
   });
-  const shaped = series.map((s) => ({ ...s, games: byS.get(s.id as string) || [] }));
+  return series.map((s) => ({ ...s, games: byS.get(s.id as string) || [] }));
+}
+
+async function loadState() {
+  const q = (await db()).query;
+  const [team] = await q<{ name: string; region: string; logo_v: number; has_logo: boolean }>(
+    "select name, region, logo_v, logo <> '' as has_logo from team where id = 1");
+  const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean; pool: unknown[]; alts: string[]; icon: number | null }>(
+    "select id, name, role, riot_id, active, pool, alts, icon from players order by sort, id");
+  // Dispos : la semaine type (« 1-2 ») et les dates précises (« 2026-12-01-2 ») à partir de 14 jours en arrière.
+  const av = await q<{ player_id: string; slot: string; status: number }>(
+    `select player_id, slot, status from availability
+     where slot not like '____-__-__-_' or slot >= to_char(now() - interval '14 days', 'YYYY-MM-DD')`);
+  const shaped = await loadSeries();
+  const avail: Record<string, Record<string, number>> = {};
+  av.forEach((r) => { (avail[r.player_id] ||= {})[r.slot] = r.status; });
   // Planifiés : à venir et des 30 derniers jours (pour relier un résultat à son créneau).
   const planned = await q<Record<string, string | number>>(
     `select id, kind, date, time, opp, opgg, fmt, comp, phase, notes, goal from planned
@@ -176,7 +116,10 @@ async function loadState() {
     region: team?.region || "euw",
     // Version du logo (0 = pas de logo) ; l'image elle-même est servie par /api/logo.
     logo: team?.has_logo ? team.logo_v || 1 : 0,
-    players: players.map((p) => ({ id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active })),
+    players: players.map((p) => ({
+      id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active, pool: p.pool || [],
+      alts: p.alts || [], ...(p.icon != null ? { icon: p.icon } : {}),
+    })),
     avail,
     scrims: shaped.filter((s) => s.kind === "scrim"),
     tournois: shaped.filter((s) => s.kind === "tournoi"),
@@ -216,12 +159,30 @@ pub("POST", "/api/setup", async ({ req }) => {
   return json({ me: publicMember(m) }, 201, { "set-cookie": await sessionCookie(m.id, 0, req) });
 });
 
+// Limite anti-robot : 8 échecs sur un même email, ou 30 depuis une même adresse IP, en 15 minutes.
+const LOGIN_WINDOW = "15 minutes", MAX_PER_EMAIL = 8, MAX_PER_IP = 30;
+const clientIp = (req: Request) =>
+  (req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 64);
+
 pub("POST", "/api/login", async ({ req }) => {
-  const c = await body(req, z.object({ email: z.string().trim().toLowerCase(), password: z.string() }));
-  const rows = await (await db()).query<Member & { password_hash: string; session_version: number }>(
+  const c = await body(req, z.object({ email: z.string().trim().toLowerCase().max(120), password: z.string().max(200) }));
+  const d = await db();
+  const ip = clientIp(req);
+  await d.query(`delete from login_failures where at < now() - interval '${LOGIN_WINDOW}'`);
+  const [{ e, i }] = await d.query<{ e: number; i: number }>(
+    `select count(*) filter (where email = $1)::int as e, count(*) filter (where ip = $2 and $2 <> '')::int as i
+     from login_failures where at > now() - interval '${LOGIN_WINDOW}'`, [c.email, ip]);
+  if (e >= MAX_PER_EMAIL || i >= MAX_PER_IP) {
+    throw new HttpError(429, "Trop d’essais ratés : réessaie dans 15 minutes (ou demande un lien de réinitialisation à un admin).");
+  }
+  const rows = await d.query<Member & { password_hash: string; session_version: number }>(
     "select id, email, name, role, player_id, password_hash, session_version from members where email = $1", [c.email]);
   const m = rows[0];
-  if (!m || !(await checkPassword(c.password, m.password_hash))) throw new HttpError(401, "Email ou mot de passe incorrect.");
+  if (!m || !(await checkPassword(c.password, m.password_hash))) {
+    await d.query("insert into login_failures (email, ip) values ($1, $2)", [c.email, ip]);
+    throw new HttpError(401, "Email ou mot de passe incorrect.");
+  }
+  await d.query("delete from login_failures where email = $1", [c.email]);
   return json({ me: publicMember(m) }, 200, { "set-cookie": await sessionCookie(m.id, m.session_version, req) });
 });
 
@@ -312,7 +273,8 @@ route("PUT", "/api/series", "coach", async ({ req, me }) => {
   const dup = await lcuConflicts([s], [id]);
   if (dup.length) throw new HttpError(409, "Parties déjà importées : " + dup.join(", "));
   await (await db()).tx(seriesStmts(s, id, me.id));
-  return json({ id });
+  // La série telle qu'enregistrée : l'app la remplace dans sa liste sans tout recharger.
+  return json({ id, series: (await loadSeries(id))[0] });
 });
 
 route("DELETE", "/api/series/:id", "coach", async ({ p }) => {
@@ -326,7 +288,57 @@ route("POST", "/api/import", "coach", async ({ req, me }) => {
   if (dup.length) throw new HttpError(409, "Parties déjà importées : " + dup.join(", "));
   const ids = series.map(() => crypto.randomUUID());
   await (await db()).tx(series.flatMap((s, i) => seriesStmts(s, ids[i], me.id)));
+  await postDiscord(series.map((s, i) => discordLine(s, ids[i], new URL(req.url).origin)));
   return json({ ids });
+});
+
+route("GET", "/api/team/discord", "admin", async () => {
+  const [r] = await (await db()).query<{ h: string }>("select discord_webhook as h from team where id = 1");
+  return json({ webhook: r?.h || "" });
+});
+
+route("PUT", "/api/team/discord", "admin", async ({ req }) => {
+  const { webhook, test } = await body(req, z.object({
+    webhook: z.string().trim().max(300).refine((v) => v === "" || DISCORD_RE.test(v), "Lien de webhook Discord attendu (https://discord.com/api/webhooks/…)."),
+    test: z.boolean().default(false),
+  }));
+  if (test && webhook) {
+    const err = await postDiscord(["✅ Le site de l’équipe est relié à ce salon : les scrims importés y seront résumés."], webhook);
+    if (err) throw new HttpError(502, err);
+  }
+  await (await db()).query("update team set discord_webhook = $1 where id = 1", [webhook]);
+  return json({ ok: true });
+});
+
+// --- préparation d'un scrim : profil récent des joueurs (API Riot), par étapes
+route("POST", "/api/prep/step", "player", async ({ req }) => {
+  const c = await body(req, z.object({
+    players: z.array(z.string().trim().min(3).max(40)).min(1).max(10),
+    region: z.enum(["euw", "eune", "na", "kr", "br", "lan", "las", "oce", "tr", "ru", "jp", "me", "sg", "tw", "vn"]).optional(),
+    depth: z.enum(["fast", "full"]).optional(),
+  }));
+  const region = c.region || (await (await db()).query<{ region: string }>("select region from team where id = 1"))[0]?.region || "euw";
+  if (Math.random() < 0.05) await cachePrune();
+  const b = new Budget(Date.now() + 7000);
+  const profiles: Record<string, Profile> = {};
+  let have = 0, need = 0;
+  try {
+    for (const id of [...new Set(c.players)]) {
+      const r = await playerStep(id, region, b, c.depth || "fast");
+      if (r.done) profiles[id] = r.profile;
+      else { have += r.have; need += r.need; }
+    }
+  } catch (e) {
+    if (e instanceof RiotError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+  return json({ profiles, wait: b.wait, have, need });
+});
+
+// Méta pro (picks et bans des games pro récentes), gardée 12 h.
+route("GET", "/api/prep/meta", "player", async () => {
+  try { return json(await proMeta()); }
+  catch (e) { throw new HttpError(502, `Méta pro indisponible : ${(e as Error).message}`); }
 });
 
 // --- export en un clic : le script d'export local envoie ses parties avec un ticket temporaire
@@ -351,21 +363,31 @@ pub("POST", "/api/export/upload", async ({ req }) => {
      where t.hash = $1 and t.expires_at > now() and m.role in ('coach', 'admin')`, [await sha256(t)]);
   if (!tk) throw new HttpError(401, "Ticket invalide ou expiré : relance l’export depuis la page Importer.");
   if (Number(req.headers.get("content-length") || 0) > 2_000_000) throw new HttpError(413, "Partie trop lourde.");
-  const { summary } = await body(req, z.object({
-    summary: z.object({ gameId: z.number().int().positive(), players: z.array(z.unknown()).min(1).max(12) }).passthrough(),
-  }));
+  const c = await body(req, z.object({
+    summary: z.object({ gameId: z.number().int().positive(), players: z.array(z.unknown()).min(1).max(12) }).passthrough().optional(),
+    // Timers d'items enregistrés pendant la partie (live_recorder.py).
+    live: z.object({ recordedAt: z.string().max(40), players: z.array(z.unknown()).min(1).max(12) }).passthrough().optional(),
+  }).refine((x) => !!x.summary !== !!x.live, "summary ou live attendu"));
+  // Clé de la boîte : l'identifiant de la partie, ou (enregistrement live) l'heure de début en négatif.
+  let key: number;
+  if (c.summary) key = c.summary.gameId;
+  else {
+    const at = Date.parse(c.live!.recordedAt);
+    if (!Number.isFinite(at)) throw new HttpError(400, "Date d’enregistrement illisible.");
+    key = -Math.floor(at / 1000);
+  }
   await d.query(
     `insert into export_inbox (game_id, member_id, data) values ($1, $2, $3::jsonb)
      on conflict (game_id) do update set data = excluded.data, member_id = excluded.member_id, created_at = now()`,
-    [summary.gameId, tk.member_id, JSON.stringify(summary)]);
+    [key, tk.member_id, JSON.stringify(c.summary || c.live)]);
   return json({ ok: true });
 });
 
 route("GET", "/api/export/inbox", "coach", async () => {
   const d = await db();
   await d.query("delete from export_inbox where created_at < now() - interval '7 days'");
-  const rows = await d.query<{ data: unknown }>("select data from export_inbox order by game_id");
-  return json({ items: rows.map((r) => r.data) });
+  const rows = await d.query<{ k: string; data: unknown }>("select game_id::text as k, data from export_inbox order by game_id");
+  return json({ items: rows.map((r) => r.data), keys: rows.map((r) => Number(r.k)) });
 });
 
 route("DELETE", "/api/export/inbox", "coach", async ({ req }) => {
@@ -430,6 +452,8 @@ route("PUT", "/api/team", "coach", async ({ req }) => {
       name: z.string().trim().min(1).max(40),
       role: z.enum(["Top", "Jungle", "Mid", "ADC", "Support"]),
       riotId: z.string().trim().max(60).default(""),
+      /** Comptes secondaires (Riot ID), additionnés dans la préparation et le pool réel. */
+      alts: z.array(z.string().trim().min(3).max(60)).max(5).default([]),
       active: z.boolean().default(true),
     })).min(1).max(20),
   }));
@@ -439,14 +463,57 @@ route("PUT", "/api/team", "coach", async ({ req }) => {
     const id = p.id || "p" + randomToken().slice(0, 8);
     kept.push(id);
     st.push([
-      `insert into players (id, name, role, riot_id, sort, active) values ($1,$2,$3,$4,$5,$6)
-       on conflict (id) do update set name=$2, role=$3, riot_id=$4, sort=$5, active=$6`,
-      [id, p.name, p.role, p.riotId || null, i, p.active]]);
+      `insert into players (id, name, role, riot_id, sort, active, alts) values ($1,$2,$3,$4,$5,$6,$7::jsonb)
+       on conflict (id) do update set name=$2, role=$3, riot_id=$4, sort=$5, active=$6, alts=$7::jsonb`,
+      [id, p.name, p.role, p.riotId || null, i, p.active, JSON.stringify([...new Set(p.alts.filter((a) => a.toLowerCase() !== p.riotId.toLowerCase()))])]]);
   });
   // Un joueur retiré de la liste est désactivé (jamais supprimé : son historique reste).
   st.push(["update players set active = false where not (id = any($1::text[]))", [kept]]);
   await (await db()).tx(st);
+  await refreshIcons(c.region);
   return json({ ok: true });
+});
+
+/** Icône d'invocateur de chaque joueur (si la clé Riot est là) : au mieux, sans bloquer l'enregistrement. */
+async function refreshIcons(region: string) {
+  if (!process.env.RIOT_API_KEY) return;
+  const d = await db();
+  const pls = await d.query<{ id: string; riot_id: string | null }>("select id, riot_id from players where active and riot_id is not null");
+  const b = new Budget(Date.now() + 5000);
+  for (const p of pls) {
+    if (!b.ok) break;
+    try {
+      const r = await checkRiotId(p.riot_id!, region, b);
+      await d.query("update players set icon = $2 where id = $1", [p.id, r.found ? r.icon : null]);
+    } catch { /* Riot indisponible : on garde l'ancienne icône */ }
+  }
+}
+
+// Vérifie un Riot ID chez Riot (fiche joueur) : existe-t-il, écriture officielle, icône.
+route("GET", "/api/riot/check", "player", async ({ req }) => {
+  const url = new URL(req.url);
+  const id = (url.searchParams.get("id") || "").trim();
+  if (id.length < 3 || id.length > 60 || !id.includes("#")) throw new HttpError(400, "Riot ID attendu : Nom#TAG");
+  const region = (await (await db()).query<{ region: string }>("select region from team where id = 1"))[0]?.region || "euw";
+  try { return json(await checkRiotId(id, region, new Budget(Date.now() + 6000))); }
+  catch (e) { if (e instanceof RiotError) throw new HttpError(e.status, e.message); throw e; }
+});
+
+// Pool de champions d'un joueur : le joueur lui-même, ou un coach.
+route("PUT", "/api/players/:id/pool", "player", async ({ req, me, p }) => {
+  const c = await body(req, z.object({
+    pool: z.array(z.object({
+      champ: z.string().trim().min(1).max(40),
+      tier: z.enum(["confort", "apprentissage", "eviter"]),
+      note: z.string().trim().max(200).default(""),
+    })).max(40),
+  }));
+  if (!atLeast(me, "coach") && me.player_id !== p.id) throw new HttpError(403, "Tu ne peux modifier que ton propre pool.");
+  const seen = new Set<string>();
+  const pool = c.pool.filter((x) => { const k = x.champ.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const r = await (await db()).query("update players set pool = $2::jsonb where id = $1 returning id", [p.id, JSON.stringify(pool)]);
+  if (!r.length) throw new HttpError(404, "Joueur introuvable.");
+  return json({ ok: true, pool });
 });
 
 // --- logo de l'équipe
@@ -524,6 +591,56 @@ route("POST", "/api/invites", "admin", async ({ req, me }) => {
 route("DELETE", "/api/invites/:token", "admin", async ({ p }) => {
   await (await db()).query("delete from invites where token = $1 and used_at is null", [p.token]);
   return json({ ok: true });
+});
+
+// --- sauvegarde complète (admin) : toutes les données de l'équipe, sans les comptes ni les mots de passe
+const BACKUP_TABLES = ["players", "series", "games", "planned", "availability"] as const;
+route("GET", "/api/backup", "admin", async () => {
+  const d = await db();
+  const [team] = await d.query("select name, region, logo, logo_v from team where id = 1");
+  const tables: Record<string, unknown[]> = {};
+  for (const t of BACKUP_TABLES) tables[t] = await d.query(`select * from ${t}`);
+  const date = new Date().toISOString().slice(0, 10);
+  return json({ app: "lol-team-tracker", version: 1, createdAt: new Date().toISOString(), team, tables }, 200, {
+    "content-disposition": `attachment; filename="sauvegarde-equipe-${date}.json"`,
+  });
+});
+
+route("POST", "/api/backup/restore", "admin", async ({ req }) => {
+  const c = await body(req, z.object({
+    app: z.literal("lol-team-tracker"),
+    version: z.literal(1),
+    team: z.object({ name: z.string().max(60), region: z.string().max(8).optional(), logo: z.string().max(400_000).optional(), logo_v: z.number().int().optional() }).passthrough(),
+    tables: z.object({
+      players: z.array(z.record(z.unknown())).min(1).max(50),
+      series: z.array(z.record(z.unknown())).max(5000),
+      games: z.array(z.record(z.unknown())).max(20000),
+      planned: z.array(z.record(z.unknown())).max(5000),
+      availability: z.array(z.record(z.unknown())).max(50000),
+    }),
+  }));
+  const t = c.tables;
+  const j = (x: unknown) => JSON.stringify(x);
+  // Les joueurs sont mis à jour (pas supprimés : les comptes y sont rattachés) ; le reste est remplacé.
+  const st: Stmt[] = [
+    ["update team set name = $1, region = coalesce($2, region), logo = coalesce($3, logo), logo_v = coalesce($4, logo_v) + 1 where id = 1",
+      [c.team.name, c.team.region ?? null, c.team.logo ?? null, c.team.logo_v ?? null]],
+    ["delete from availability", []],
+    ["delete from games", []],
+    ["delete from series", []],
+    ["delete from planned", []],
+    [`insert into players (id, name, role, riot_id, sort, active)
+      select id, name, role, riot_id, sort, active from jsonb_populate_recordset(null::players, $1::jsonb)
+      on conflict (id) do update set name = excluded.name, role = excluded.role, riot_id = excluded.riot_id, sort = excluded.sort, active = excluded.active`, [j(t.players)]],
+    ["insert into series select * from jsonb_populate_recordset(null::series, $1::jsonb)", [j(t.series.map((r) => ({ ...r, updated_by: null })))]],
+    ["insert into games select * from jsonb_populate_recordset(null::games, $1::jsonb)", [j(t.games)]],
+    ["select setval(pg_get_serial_sequence('games', 'id'), greatest((select max(id) from games), 1))", []],
+    ["insert into planned select * from jsonb_populate_recordset(null::planned, $1::jsonb)", [j(t.planned)]],
+    [`insert into availability select a.* from jsonb_populate_recordset(null::availability, $1::jsonb) a
+      where exists (select 1 from players p where p.id = a.player_id)`, [j(t.availability)]],
+  ];
+  await (await db()).tx(st);
+  return json({ series: t.series.length, games: t.games.length });
 });
 
 // --- reprise des données d'une sauvegarde de la v60 (export JSON du navigateur)

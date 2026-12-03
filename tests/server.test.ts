@@ -1,0 +1,273 @@
+/**
+ * Tests de l'API sur une base PGlite en mémoire (jamais la vraie base : voir vitest.config.ts et server/db.ts).
+ */
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { handle } from "../server/app";
+import { game, series } from "./fixtures";
+
+const BASE = "http://localhost";
+let cookie = "";
+
+async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+  const res = await handle(new Request(BASE + path, {
+    method,
+    headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}), ...headers },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  }));
+  const set = res.headers.get("set-cookie");
+  const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  return { status: res.status, data, set };
+}
+
+beforeAll(async () => {
+  const r = await call("POST", "/api/setup", { name: "Admin", email: "admin@test.local", password: "motdepasse-test" });
+  expect(r.status).toBe(201);
+  cookie = r.set!.split(";")[0];
+});
+
+describe("accès", () => {
+  it("refuse les données sans connexion", async () => {
+    const saved = cookie; cookie = "";
+    expect((await call("GET", "/api/state")).status).toBe(401);
+    cookie = saved;
+  });
+  it("donne les données une fois connecté", async () => {
+    const r = await call("GET", "/api/state");
+    expect(r.status).toBe(200);
+    expect(r.data.players).toHaveLength(5);
+  });
+});
+
+describe("connexion", () => {
+  it("bloque après trop d'essais ratés sur un email", async () => {
+    const saved = cookie; cookie = "";
+    for (let i = 0; i < 8; i++) {
+      const r = await call("POST", "/api/login", { email: "admin@test.local", password: "mauvais" });
+      expect(r.status).toBe(401);
+    }
+    const blocked = await call("POST", "/api/login", { email: "admin@test.local", password: "motdepasse-test" });
+    expect(blocked.status).toBe(429);
+    cookie = saved;
+  });
+  it("ne bloque pas un autre email", async () => {
+    const r = await call("POST", "/api/login", { email: "autre@test.local", password: "x" });
+    expect(r.status).toBe(401);
+  });
+});
+
+describe("séries et sauvegarde", () => {
+  it("enregistre une série puis la retrouve", async () => {
+    const s = series("", "2026-12-01", [game({ lcuGameId: 111 }), game({ win: false, lcuGameId: 222 })]);
+    const r = await call("PUT", "/api/series", { ...s, id: undefined });
+    expect(r.status).toBe(200);
+    const st = await call("GET", "/api/state");
+    expect(st.data.scrims).toHaveLength(1);
+    expect(st.data.scrims[0].games[1].win).toBe(false);
+  });
+  it("refuse d'importer deux fois la même partie", async () => {
+    const s = series("", "2026-12-02", [game({ lcuGameId: 111 })]);
+    const r = await call("POST", "/api/import", { series: [{ ...s, id: undefined }] });
+    expect(r.status).toBe(409);
+  });
+  it("sauvegarde puis reprend toutes les données", async () => {
+    const b = await call("GET", "/api/backup");
+    expect(b.status).toBe(200);
+    expect(b.data.tables.games).toHaveLength(2);
+    // On supprime la série, puis on reprend la sauvegarde.
+    const id = (await call("GET", "/api/state")).data.scrims[0].id;
+    await call("DELETE", `/api/series/${id}`);
+    expect((await call("GET", "/api/state")).data.scrims).toHaveLength(0);
+    const r = await call("POST", "/api/backup/restore", b.data);
+    expect(r.status).toBe(200);
+    const st = await call("GET", "/api/state");
+    expect(st.data.scrims).toHaveLength(1);
+    expect(st.data.scrims[0].games).toHaveLength(2);
+    // Une nouvelle game s'enregistre encore après la reprise (compteur des identifiants remis à jour).
+    const again = await call("PUT", "/api/series", { ...series("", "2026-12-03", [game()]), id: undefined });
+    expect(again.status).toBe(200);
+  });
+  it("refuse un fichier qui n'est pas une sauvegarde", async () => {
+    const r = await call("POST", "/api/backup/restore", { app: "autre", tables: {} });
+    expect(r.status).toBe(400);
+  });
+});
+
+describe("revue, bilan d'objectif et pool", () => {
+  it("garde les notes de revue et le bilan de l'objectif", async () => {
+    const g = { ...game({ lcuGameId: 555 }), review: { vod: "https://youtu.be/x?t=60", notes: [{ t: 600, txt: "b" }, { t: 120, txt: "a" }] } };
+    const r = await call("PUT", "/api/series", { ...series("", "2026-12-04", [g], { goal: "drakes", goalOk: "partial", goalNote: "ok" } as never), id: undefined });
+    expect(r.status).toBe(200);
+    const s = (await call("GET", "/api/state")).data.scrims.find((x: { date: string }) => x.date === "2026-12-04");
+    expect(s).toMatchObject({ goalOk: "partial", goalNote: "ok" });
+    expect(s.games[0].review.notes.map((n: { t: number }) => n.t)).toEqual([120, 600]);
+  });
+  it("refuse un lien de VOD qui n'est pas en https", async () => {
+    const g = { ...game(), review: { vod: "javascript:alert(1)", notes: [] } };
+    expect((await call("PUT", "/api/series", { ...series("", "2026-12-05", [g]), id: undefined })).status).toBe(400);
+  });
+  it("enregistre le pool d'un joueur (sans doublon)", async () => {
+    const pid = (await call("GET", "/api/state")).data.players[0].id;
+    const r = await call("PUT", `/api/players/${pid}/pool`, { pool: [{ champ: "Ahri", tier: "confort" }, { champ: "ahri", tier: "eviter" }] });
+    expect(r.status).toBe(200);
+    const pl = (await call("GET", "/api/state")).data.players[0];
+    expect(pl.pool).toEqual([{ champ: "Ahri", tier: "confort", note: "" }]);
+  });
+});
+
+describe("discord", () => {
+  it("refuse un lien qui n'est pas un webhook Discord", async () => {
+    expect((await call("PUT", "/api/team/discord", { webhook: "https://exemple.com/x" })).status).toBe(400);
+  });
+  it("poste un résumé après un import", async () => {
+    const hook = "https://discord.com/api/webhooks/123/abc-DEF";
+    expect((await call("PUT", "/api/team/discord", { webhook: hook })).status).toBe(200);
+    const sent: { url: string; body: { content: string } }[] = [];
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => { sent.push({ url, body: JSON.parse(String(init.body)) }); return new Response(null, { status: 204 }); });
+    try {
+      const s = series("", "2026-12-06", [game({ lcuGameId: 777 }), game({ win: false, lcuGameId: 778 })], { opp: "Les **Tests**" });
+      expect((await call("POST", "/api/import", { series: [{ ...s, id: undefined }] })).status).toBe(200);
+    } finally { vi.stubGlobal("fetch", real); }
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toBe(hook);
+    expect(sent[0].body.content).toContain("Scrim contre Les Tests** — 1–1 (V D) · 06/12/2026");
+    await call("PUT", "/api/team/discord", { webhook: "" });
+  });
+});
+
+describe("préparation (API Riot)", () => {
+  it("construit le profil d'un joueur, avec les données gardées en base", async () => {
+    process.env.RIOT_API_KEY = "test";
+    const calls: string[] = [];
+    const part = (puuid: string, c: string, win: boolean) => ({ puuid, championName: c, teamPosition: "MIDDLE", win, kills: 5, deaths: 2, assists: 3 });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url); calls.push(u.hostname.split(".")[0] + u.pathname);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200, headers: { "x-app-rate-limit": "20:1,100:120", "x-app-rate-limit-count": "1:1,1:120" } });
+      if (u.pathname.includes("/accounts/by-riot-id/Inconnu")) return new Response("{}", { status: 404 });
+      if (u.pathname.includes("/accounts/by-riot-id/")) return ok({ puuid: "PU1" });
+      if (u.pathname.includes("/league/v4/")) return ok([{ queueType: "RANKED_SOLO_5x5", tier: "DIAMOND", rank: "II", leaguePoints: 40, wins: 60, losses: 50 }]);
+      if (u.pathname.includes("/champion-mastery/")) return ok([{ championId: 103, championPoints: 250000, championLevel: 30, lastPlayTime: 1 }]);
+      if (u.pathname.endsWith("/ids")) return ok(["EUW1_1", "EUW1_2", "EUW1_3"]);
+      const n = Number(u.pathname.split("_")[1]);
+      return ok({ info: { gameCreation: n * 1000, queueId: 420, participants: [part("PU1", n === 3 ? "Ahri" : "Syndra", n !== 2), part("X", "Zed", n === 2)] } });
+    });
+    try {
+      const r = await call("POST", "/api/prep/step", { players: ["Joueur#EUW", "Inconnu#EUW", "sansTag"] });
+      expect(r.status).toBe(200);
+      const p = r.data.profiles["Joueur#EUW"];
+      expect(p).toMatchObject({ found: true, games: 3, wins: 2, roles: { MIDDLE: 3 }, total: 3 });
+      expect(p.roleChamps.MIDDLE.map((c: { c: string }) => c.c)).toEqual(["Syndra", "Ahri"]);
+      expect(p.ranks[0]).toMatchObject({ queue: "solo", tier: "DIAMOND" });
+      expect(p.champs[0]).toMatchObject({ c: "Syndra", n: 2, w: 1 });
+      expect(p.form).toEqual([true, false, true]);
+      expect(r.data.profiles["Inconnu#EUW"].found).toBe(false);
+      expect(r.data.profiles["sansTag"].found).toBe(false);
+      const n = calls.length;
+      await call("POST", "/api/prep/step", { players: ["Joueur#EUW"] });
+      expect(calls.length).toBe(n); // tout vient de la base
+    } finally { vi.stubGlobal("fetch", real); }
+  });
+  it("analyse rapide puis complète sans relire les parties déjà lues", async () => {
+    process.env.RIOT_API_KEY = "test";
+    let matchCalls = 0;
+    const real = globalThis.fetch;
+    const ids = Array.from({ length: 90 }, (_, i) => `EUW1_${5000 - i}`);
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname.includes("/accounts/by-riot-id/")) return ok({ puuid: "PU9" });
+      if (u.pathname.includes("/league/v4/") || u.pathname.includes("/champion-mastery/")) return ok([]);
+      if (u.pathname.endsWith("/ids")) return ok(u.searchParams.get("start") === "0" ? ids : []);
+      matchCalls++;
+      const n = Number(u.pathname.split("_")[1]);
+      return ok({ info: { gameCreation: n * 1000, queueId: 420, participants: [{ puuid: "PU9", championName: "Lulu", teamPosition: "UTILITY", win: n % 2 === 0, kills: 0, deaths: 0, assists: 0 }] } });
+    });
+    try {
+      const fast = await call("POST", "/api/prep/step", { players: ["Gros#EUW"], depth: "fast" });
+      expect(fast.data.profiles["Gros#EUW"]).toMatchObject({ games: 80, total: 90 });
+      expect(matchCalls).toBe(80);
+      const full = await call("POST", "/api/prep/step", { players: ["Gros#EUW"], depth: "full" });
+      expect(full.data.profiles["Gros#EUW"]).toMatchObject({ games: 90, total: 90 });
+      expect(matchCalls).toBe(90);
+    } finally { vi.stubGlobal("fetch", real); }
+  });
+  it("s'arrête et demande d'attendre quand Riot limite", async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "7" } }));
+    try {
+      const r = await call("POST", "/api/prep/step", { players: ["Autre#EUW"] });
+      expect(r.status).toBe(200);
+      expect(r.data.wait).toBe(7);
+      expect(r.data.profiles).toEqual({});
+    } finally { vi.stubGlobal("fetch", real); }
+  });
+});
+
+describe("comptes Riot des joueurs", () => {
+  it("vérifie un Riot ID, garde les comptes secondaires et l'icône", async () => {
+    process.env.RIOT_API_KEY = "test";
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname.includes("/by-riot-id/Absent")) return new Response("{}", { status: 404 });
+      if (u.pathname.includes("/by-riot-id/")) return ok({ puuid: "PZ-" + u.pathname.split("/")[5], gameName: "ORG Laycas", tagLine: "EUW" });
+      if (u.pathname.includes("/summoner/v4/")) return ok({ profileIconId: 4567, summonerLevel: 321 });
+      return new Response("{}", { status: 404 });
+    });
+    try {
+      const c = await call("GET", "/api/riot/check?id=" + encodeURIComponent("org laycas#euw"));
+      expect(c.data).toEqual({ found: true, riotId: "ORG Laycas#EUW", icon: 4567, level: 321 });
+      expect((await call("GET", "/api/riot/check?id=" + encodeURIComponent("Absent#EUW"))).data).toEqual({ found: false });
+      expect((await call("GET", "/api/riot/check?id=sansTag")).status).toBe(400);
+
+      const st = (await call("GET", "/api/state")).data;
+      const players = st.players.filter((p: { active: boolean }) => p.active).map((p: { id: string; name: string; role: string }, i: number) => ({
+        id: p.id, name: p.name, role: p.role, riotId: i === 4 ? "ORG Laycas#EUW" : "", alts: i === 4 ? ["Laycas Smurf#EUW", "ORG Laycas#EUW"] : [],
+      }));
+      expect((await call("PUT", "/api/team", { name: st.team, region: "euw", players })).status).toBe(200);
+      const sup = (await call("GET", "/api/state")).data.players.find((p: { riotId: string }) => p.riotId === "ORG Laycas#EUW");
+      // Le compte principal n'est pas répété dans les secondaires ; l'icône vient de Riot.
+      expect(sup).toMatchObject({ alts: ["Laycas Smurf#EUW"], icon: 4567 });
+    } finally { vi.stubGlobal("fetch", real); }
+  });
+  it("garde le skin joué d'un pick", async () => {
+    const g = game({ lcuGameId: 4242 });
+    g.picks[0] = { ...g.picks[0], skin: 7 };
+    const s = series("", "2026-12-03", [g]);
+    const r = await call("PUT", "/api/series", { ...s, id: undefined });
+    expect(r.status).toBe(200);
+    expect(r.data.series.games[0].picks[0].skin).toBe(7);
+  });
+});
+
+describe("export en un clic", () => {
+  it("accepte une partie avec un ticket valide, la refuse sinon", async () => {
+    const t = await call("POST", "/api/export/ticket");
+    const summary = { gameId: 999, players: [{ name: "A" }] };
+    const bad = await call("POST", "/api/export/upload", { summary }, { authorization: "Bearer faux" });
+    expect(bad.status).toBe(401);
+    const saved = cookie; cookie = "";
+    const ok = await call("POST", "/api/export/upload", { summary }, { authorization: "Bearer " + t.data.ticket });
+    cookie = saved;
+    expect(ok.status).toBe(200);
+    const inbox = await call("GET", "/api/export/inbox");
+    expect(inbox.data.items.map((x: { gameId: number }) => x.gameId)).toEqual([999]);
+  });
+  it("accepte aussi un enregistrement live (timers d'items) et le retire de la boîte", async () => {
+    const t = await call("POST", "/api/export/ticket");
+    const saved = cookie; cookie = "";
+    const live = { recordedAt: "2026-12-03T20:00:00", players: [{ name: "A", champion: "Ahri", purchases: [] }] };
+    const ok = await call("POST", "/api/export/upload", { live }, { authorization: "Bearer " + t.data.ticket });
+    const both = await call("POST", "/api/export/upload", { live, summary: { gameId: 1, players: [{}] } }, { authorization: "Bearer " + t.data.ticket });
+    cookie = saved;
+    expect(ok.status).toBe(200);
+    expect(both.status).toBe(400);
+    const inbox = await call("GET", "/api/export/inbox");
+    const k = inbox.data.keys.find((x: number) => x < 0);
+    expect(inbox.data.items[inbox.data.keys.indexOf(k)].recordedAt).toBe(live.recordedAt);
+    await call("DELETE", "/api/export/inbox", { ids: inbox.data.keys });
+    expect((await call("GET", "/api/export/inbox")).data.items).toHaveLength(0);
+  });
+});

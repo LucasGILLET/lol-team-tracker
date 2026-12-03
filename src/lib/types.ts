@@ -7,7 +7,16 @@ export interface Player {
   role: string;
   riotId: string;
   active: boolean;
+  /** Pool de champions : confort, en apprentissage, à éviter. */
+  pool?: PoolEntry[];
+  /** Comptes secondaires (Riot ID), additionnés dans la préparation et le pool réel. */
+  alts?: string[];
+  /** Icône d'invocateur (lue chez Riot à l'enregistrement de l'équipe). */
+  icon?: number;
 }
+
+export type PoolTier = "confort" | "apprentissage" | "eviter";
+export interface PoolEntry { champ: string; tier: PoolTier; note?: string }
 
 export interface Pick {
   pid: string;
@@ -33,6 +42,8 @@ export interface Pick {
   rq?: number | null;
   /** Runes : k = clé de voûte, p = arbre principal, s = arbre secondaire, l = les 6 runes. */
   ru?: { k?: number; p?: number; s?: number; l?: number[] };
+  /** Skin joué (numéro du skin du champion, 0 = skin de base), lu par l'enregistrement en direct. */
+  skin?: number | null;
   /** Niveau du champion en fin de partie. */
   lv?: number | null;
   /** Or total du joueur à chaque minute (répartition de l'or au fil de la game). */
@@ -66,7 +77,11 @@ export interface Game {
   mvp?: string;
   /** Draft dans l'ordre officiel (voir lib/draft.ts). */
   draft?: Draft | null;
+  /** Revue : lien de la VOD et notes horodatées (en secondes depuis le début de la game). */
+  review?: Review | null;
 }
+
+export interface Review { vod: string; notes: { t: number; txt: string }[] }
 
 /** Draft d'une game : les 20 étapes (bans et picks) dans l'ordre officiel, côté bleu / rouge. */
 export interface Draft {
@@ -91,6 +106,9 @@ export interface Series {
   goal?: string;
   /** MVP du BO désigné par le coach (même codage que Game.mvp). */
   mvp?: string;
+  /** Bilan de l'objectif : atteint, en partie, non (vide : pas encore fait). */
+  goalOk?: "" | "yes" | "partial" | "no";
+  goalNote?: string;
   games: Game[];
 }
 
@@ -133,4 +151,4 @@ export interface Me {
   playerId: string | null;
 }
 
-export type Tab = "home" | "planning" | "scrims" | "tournois" | "stats" | "import" | "admin";
+export type Tab = "home" | "planning" | "scrims" | "tournois" | "stats" | "prep" | "import" | "admin";

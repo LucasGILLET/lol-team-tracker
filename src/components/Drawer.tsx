@@ -5,6 +5,7 @@ import { useApp, type DrTab } from "../lib/ctx";
 import { DAYS, fT, fmtOf, isoD, pT, SLOTS } from "../lib/format";
 import { canonChamp } from "../lib/dd";
 import { ROLES, type Game, type Pick, type Planned, type Player, type Series, type Side } from "../lib/types";
+import { RiotIdInput } from "./RiotId";
 import { ChampInput } from "./ChampInput";
 import { EventsEditor, fromExtras, PlayerExtrasEditor, toExtras, type Extras } from "./GameExtras";
 import { RoleIcon } from "./icons";
@@ -48,7 +49,7 @@ interface FG { key: number; win: boolean; side: Side; dur: string; bo: string; b
   /** MVP de la game désigné par le coach. */
   mvp: string;
   /** Draft (éditée depuis la fiche de la game, conservée ici). */
-  draft?: Game["draft"] }
+  draft?: Game["draft"]; review?: Game["review"] }
 
 const emptyPF = (): PF => ({ champ: "", k: "0", d: "0", a: "0", cs: "0", g: "0", gd15: "", gd25: "", sk: "", sd: "", dmg: "", vs: "", wp: "", wk: "", cw: "" });
 const toPF = (p?: Pick): PF => p ? {
@@ -60,7 +61,7 @@ const toPF = (p?: Pick): PF => p ? {
 let gameKey = 1;
 
 function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: string | null; onDone: () => void }) {
-  const { S, roster, saveSeries, reload, toast, nav } = useApp();
+  const { S, roster, saveSeries, patchState, toast, nav } = useApp();
   const coll = tournoi ? S.tournois : S.scrims;
   const es = editId ? coll.find((x) => x.id === editId) : undefined;
   const players: Player[] = [...roster];
@@ -94,7 +95,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
     const s0 = es?.side || side;
     return {
       key: gameKey++, win: g ? g.win : true, side: g?.side || (idx % 2 ? (s0 === "Blue" ? "Red" : "Blue") : s0),
-      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events, ext, mvp: g?.mvp || "", draft: g?.draft,
+      dur: g?.dur ? fT(g.dur) : "", bo: g?.bo || "", bt: g?.bt || "", rows, lcuGameId: g?.lcuGameId ?? null, keep, events: g?.events, ext, mvp: g?.mvp || "", draft: g?.draft, review: g?.review,
     };
   };
   const [games, setGames] = useState<FG[]>(() => (es ? es.games.map((g, i) => fromGame(g, i)) : [fromGame(undefined, 0)]));
@@ -125,6 +126,8 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
       gd15: nv(f.gd15), gd25: nv(f.gd25), sk: nv(f.sk), sd: nv(f.sd), dmg: nv(f.dmg),
       vs: nv(f.vs), wp: nv(f.wp), wk: nv(f.wk), cw: nv(f.cw),
       ...(extra?.build ? { build: extra.build } : {}), ...(extra?.gf ? { gf: extra.gf } : {}), ...(extra?.pos ? { pos: extra.pos } : {}),
+      // Skin : gardé tant que le champion n'a pas été changé à la main.
+      ...(extra?.skin && extra.champ && canonChamp(f.champ) === extra.champ ? { skin: extra.skin } : {}),
       ...(x ? fromExtras(x) : {}),
     });
     const isEmpty = (f: PF) => !f.champ.trim() && ["k", "d", "a", "cs", "g"].every((k) => !+f[k as keyof PF]);
@@ -136,14 +139,19 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
         const x = g.ext[pl.id];
         picks.push(toPick(pl.id, r.p, g.keep[pl.id], x?.p));
         const e = toPick(pl.id, r.e);
+        const ek = g.keep["e:" + pl.id];
         epicks.push({ pid: e.pid, champ: e.champ, k: e.k, d: e.d, a: e.a, cs: e.cs, g: e.g, vs: e.vs,
-          ...(x ? fromExtras(x.e) : {}), ...(x?.e.cw.trim() ? { cw: +x.e.cw || 0 } : {}) });
+          ...(x ? fromExtras(x.e) : {}), ...(x?.e.cw.trim() ? { cw: +x.e.cw || 0 } : {}),
+          // Or minute par minute et positions du vis-à-vis (venus de l'import) : gardés tels quels.
+          ...(ek?.gf ? { gf: ek.gf } : {}), ...(ek?.pos ? { pos: ek.pos } : {}),
+          ...(ek?.skin && ek.champ && e.champ === ek.champ ? { skin: ek.skin } : {}) });
       });
-      return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [], mvp: g.mvp, draft: g.draft ?? null };
+      return { win: g.win, side: g.side, dur: pT(g.dur), patch: patch.trim(), bo: g.bo, bt: g.bt, picks, epicks, lcuGameId: g.lcuGameId ?? null, events: g.events || [], mvp: g.mvp, draft: g.draft ?? null, review: g.review ?? null };
     });
     const s: Series = {
       id: es?.id || "", kind: tournoi ? "tournoi" : "scrim", date, opp: opp.trim(), fmt: +fmt, patch: patch.trim(), side,
       notes: notes.trim(), comp: tournoi ? comp.trim() : "", phase: tournoi ? phase.trim() : "", goal: (goal.trim() || plannedGoal).slice(0, 300), mvp, games: out,
+      goalOk: es?.goalOk || "", goalNote: es?.goalNote || "",
     };
     setBusy(true);
     try {
@@ -158,7 +166,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
     if (!es || !confirm(tournoi ? "Supprimer ce match ?" : "Supprimer ce scrim ?")) return;
     try {
       await api("DELETE", `/api/series/${encodeURIComponent(es.id)}`);
-      await reload();
+      patchState((st) => ({ ...st, scrims: st.scrims.filter((x) => x.id !== es.id), tournois: st.tournois.filter((x) => x.id !== es.id) }));
       toast("Supprimé.");
       onDone();
     } catch (e) { toast((e as Error).message, "err"); }
@@ -492,10 +500,11 @@ function TeamForm() {
   const [busy, setBusy] = useState(false);
   useEffect(() => { setName(S.team); }, [S.team]);
   const set = (i: number, k: "name" | "role" | "riotId", v: string) => setPls(pls.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
+  const setAlts = (i: number, alts: string[]) => setPls(pls.map((p, j) => (j === i ? { ...p, alts } : p)));
   const save = async () => {
     setBusy(true);
     try {
-      await api("PUT", "/api/team", { name, region, players: pls.map((p) => ({ id: p.id || undefined, name: p.name, role: p.role, riotId: p.riotId, active: true })) });
+      await api("PUT", "/api/team", { name, region, players: pls.map((p) => ({ id: p.id || undefined, name: p.name, role: p.role, riotId: p.riotId, alts: (p.alts || []).map((a) => a.trim()).filter(Boolean), active: true })) });
       await reload();
       toast("Équipe enregistrée.");
     } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
@@ -512,12 +521,25 @@ function TeamForm() {
       </div>
       <LogoField />
       <h2>Joueurs</h2>
-      <p className="mut">Le Riot ID (ex. <code>Pseudo#EUW</code>) sert à reconnaître automatiquement chaque joueur lors de l’import des parties.</p>
+      <p className="mut">Le Riot ID (ex. <code>Pseudo#EUW</code>) sert à reconnaître automatiquement chaque joueur lors de l’import des parties. Il est vérifié chez Riot. Les comptes secondaires sont additionnés dans la préparation des scrims et le pool réel.</p>
       {pls.map((p, i) => (
-        <div className="row" key={p.id || i}>
+        <div className="row tm-pl" key={p.id || i}>
           <input value={p.name} placeholder="Pseudo" onChange={(e) => set(i, "name", e.target.value)} />
           <select value={p.role} onChange={(e) => set(i, "role", e.target.value)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
-          <input value={p.riotId} placeholder="Riot ID (Nom#TAG)" onChange={(e) => set(i, "riotId", e.target.value)} />
+          <RiotIdInput value={p.riotId} label={`Riot ID de ${p.name}`} onChange={(v) => set(i, "riotId", v)} />
+          <div className="tm-alts">
+            {(p.alts || []).map((a, k) => (
+              <span className="tm-alt" key={k}>
+                <RiotIdInput value={a} placeholder="Compte secondaire (Nom#TAG)" label={`Compte secondaire ${k + 1} de ${p.name}`}
+                  onChange={(v) => setAlts(i, (p.alts || []).map((x, m) => (m === k ? v : x)))} />
+                <button type="button" className="lnk" aria-label={`Retirer ce compte secondaire de ${p.name}`}
+                  onClick={() => setAlts(i, (p.alts || []).filter((_, m) => m !== k))}>✕</button>
+              </span>
+            ))}
+            {(p.alts || []).length < 5 && (
+              <button type="button" className="lnk" onClick={() => setAlts(i, [...(p.alts || []), ""])}>+ Compte secondaire</button>
+            )}
+          </div>
           <button className="del" title="Retirer de l’équipe (l’historique est conservé)" onClick={() => {
             if (pls.length < 2) { alert("Garde au moins un joueur."); return; }
             if (confirm(`Retirer ${p.name} de l’équipe ? Son historique reste dans les stats.`)) setPls(pls.filter((_, j) => j !== i));

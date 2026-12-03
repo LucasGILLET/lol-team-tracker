@@ -105,6 +105,24 @@ alter table team add column if not exists logo_v int not null default 0;
 alter table games add column if not exists events jsonb not null default '[]';
 -- Draft de la game : 20 étapes dans l'ordre officiel (bans et picks), saisie par le coach.
 alter table games add column if not exists draft jsonb;
+-- Revue d'une game : lien de la VOD et notes horodatées.
+alter table games add column if not exists review jsonb;
+-- Bilan de l'objectif du scrim : atteint (yes), en partie (partial) ou non (no), et une note.
+alter table series add column if not exists goal_ok text not null default '';
+alter table series add column if not exists goal_note text not null default '';
+-- Pool de champions d'un joueur : confort, en apprentissage, à éviter.
+alter table players add column if not exists pool jsonb not null default '[]';
+-- Comptes secondaires d'un joueur (Riot ID) et son icône d'invocateur (lue chez Riot).
+alter table players add column if not exists alts jsonb not null default '[]';
+alter table players add column if not exists icon int;
+-- Webhook Discord : un résumé est posté dans le salon après chaque import (réglé par un admin).
+alter table team add column if not exists discord_webhook text not null default '';
+-- Réponses de l'API Riot gardées un moment (préparation des scrims) : comptes, classements, parties.
+create table if not exists riot_cache (
+  key        text primary key,
+  data       jsonb not null,
+  expires_at timestamptz not null
+);
 
 -- Export en un clic : ticket temporaire (haché) donné au script d'export local, et parties envoyées par ce script
 -- en attente sur la page Importer.
@@ -119,6 +137,15 @@ create table if not exists export_inbox (
   data       jsonb not null,
   created_at timestamptz not null default now()
 );
+
+-- Essais de connexion ratés (limite anti-robot : trop d'échecs sur un email ou une adresse IP = attente).
+create table if not exists login_failures (
+  id   bigserial primary key,
+  email text not null,
+  ip    text not null default '',
+  at    timestamptz not null default now()
+);
+create index if not exists login_failures_at_idx on login_failures (at);
 
 create table if not exists availability (
   player_id text not null references players(id) on delete cascade,
