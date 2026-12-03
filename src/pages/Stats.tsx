@@ -13,6 +13,7 @@ import { RoleIcon, UiIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 import { Carousel } from "../components/Carousel";
 import { DraftStats } from "../components/DraftStats";
+import { PlacementCard } from "../components/Placement";
 
 const css = (o: Record<string, string | number>) => o as React.CSSProperties;
 const rc = (v: number) => (v >= 50 ? "var(--ok)" : "var(--ko)");
@@ -491,6 +492,7 @@ function PlayerStats({ pid }: { pid: string }) {
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
       </Modal>
       <PhaseCard only={pid} />
+      <PlacementCard pid={pid} />
       <Carousel className="pp-two" label="Champions et profil">
         <div className="pp-card">
           <h2>Champions joués</h2>

@@ -59,6 +59,7 @@ const PickZ = z.object({
   }).optional(),
   lv: z.number().int().min(0).max(30).nullable().optional(),
   gf: z.array(z.number().int().min(0).max(200000)).max(150).optional(),
+  pos: z.array(z.number().int().min(-1000).max(17000)).max(300).optional(),
   items: z.array(z.number().int()).max(8).optional(),
   build: z.array(z.object({ t: num, id: z.number().int() })).max(80).optional(),
 });
@@ -81,6 +82,8 @@ const GameZ = z.object({
     b: z.string().max(40).optional(),
     sub: z.string().max(40).optional(),
     as: z.array(z.string().max(40)).max(5).optional(),
+    x: z.number().int().min(-1000).max(17000).optional(),
+    y: z.number().int().min(-1000).max(17000).optional(),
   })).max(500).default([]),
   draft: z.object({
     s: z.array(z.string().max(40)).length(20),
@@ -324,6 +327,51 @@ route("POST", "/api/import", "coach", async ({ req, me }) => {
   const ids = series.map(() => crypto.randomUUID());
   await (await db()).tx(series.flatMap((s, i) => seriesStmts(s, ids[i], me.id)));
   return json({ ids });
+});
+
+// --- export en un clic : le script d'export local envoie ses parties avec un ticket temporaire
+const sha256 = async (t: string) =>
+  Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t))).toString("hex");
+
+route("POST", "/api/export/ticket", "coach", async ({ me }) => {
+  const d = await db();
+  await d.query("delete from export_tickets where expires_at < now()");
+  const t = randomToken();
+  await d.query("insert into export_tickets (hash, member_id, expires_at) values ($1, $2, now() + interval '20 minutes')", [await sha256(t), me.id]);
+  return json({ ticket: t });
+});
+
+// Appelé par le script (pas de session) : authentifié par le ticket.
+pub("POST", "/api/export/upload", async ({ req }) => {
+  const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!t) throw new HttpError(401, "Ticket manquant.");
+  const d = await db();
+  const [tk] = await d.query<{ member_id: string }>(
+    `select t.member_id from export_tickets t join members m on m.id = t.member_id
+     where t.hash = $1 and t.expires_at > now() and m.role in ('coach', 'admin')`, [await sha256(t)]);
+  if (!tk) throw new HttpError(401, "Ticket invalide ou expiré : relance l’export depuis la page Importer.");
+  if (Number(req.headers.get("content-length") || 0) > 2_000_000) throw new HttpError(413, "Partie trop lourde.");
+  const { summary } = await body(req, z.object({
+    summary: z.object({ gameId: z.number().int().positive(), players: z.array(z.unknown()).min(1).max(12) }).passthrough(),
+  }));
+  await d.query(
+    `insert into export_inbox (game_id, member_id, data) values ($1, $2, $3::jsonb)
+     on conflict (game_id) do update set data = excluded.data, member_id = excluded.member_id, created_at = now()`,
+    [summary.gameId, tk.member_id, JSON.stringify(summary)]);
+  return json({ ok: true });
+});
+
+route("GET", "/api/export/inbox", "coach", async () => {
+  const d = await db();
+  await d.query("delete from export_inbox where created_at < now() - interval '7 days'");
+  const rows = await d.query<{ data: unknown }>("select data from export_inbox order by game_id");
+  return json({ items: rows.map((r) => r.data) });
+});
+
+route("DELETE", "/api/export/inbox", "coach", async ({ req }) => {
+  const { ids } = await body(req, z.object({ ids: z.array(z.number().int()).max(100) }));
+  if (ids.length) await (await db()).query("delete from export_inbox where game_id = any($1::bigint[])", [ids]);
+  return json({ ok: true });
 });
 
 // --- scrims / matchs planifiés

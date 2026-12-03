@@ -106,6 +106,20 @@ alter table games add column if not exists events jsonb not null default '[]';
 -- Draft de la game : 20 étapes dans l'ordre officiel (bans et picks), saisie par le coach.
 alter table games add column if not exists draft jsonb;
 
+-- Export en un clic : ticket temporaire (haché) donné au script d'export local, et parties envoyées par ce script
+-- en attente sur la page Importer.
+create table if not exists export_tickets (
+  hash       text primary key,
+  member_id  uuid not null references members(id) on delete cascade,
+  expires_at timestamptz not null
+);
+create table if not exists export_inbox (
+  game_id    bigint primary key,
+  member_id  uuid references members(id) on delete set null,
+  data       jsonb not null,
+  created_at timestamptz not null default now()
+);
+
 create table if not exists availability (
   player_id text not null references players(id) on delete cascade,
   slot      text not null,

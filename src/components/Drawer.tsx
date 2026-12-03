@@ -124,7 +124,7 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
       pid, champ: f.champ.trim() ? canonChamp(f.champ) : "", k: num(f.k), d: num(f.d), a: num(f.a), cs: num(f.cs), g: num(f.g),
       gd15: nv(f.gd15), gd25: nv(f.gd25), sk: nv(f.sk), sd: nv(f.sd), dmg: nv(f.dmg),
       vs: nv(f.vs), wp: nv(f.wp), wk: nv(f.wk), cw: nv(f.cw),
-      ...(extra?.build ? { build: extra.build } : {}), ...(extra?.gf ? { gf: extra.gf } : {}),
+      ...(extra?.build ? { build: extra.build } : {}), ...(extra?.gf ? { gf: extra.gf } : {}), ...(extra?.pos ? { pos: extra.pos } : {}),
       ...(x ? fromExtras(x) : {}),
     });
     const isEmpty = (f: PF) => !f.champ.trim() && ["k", "d", "a", "cs", "g"].every((k) => !+f[k as keyof PF]);

@@ -11,6 +11,10 @@ Usage :
     python scrim_export.py --game-id 1234  # une partie precise
     python scrim_export.py --all           # toutes les parties perso des 20 dernieres
     python scrim_export.py --list          # liste les 20 dernieres parties
+    python scrim_export.py --from-raw      # refait les resumes depuis exports/brut (sans le client)
+    python scrim_export.py --protocol "lolteam://export?site=...&t=..."
+                                           # lance par le bouton « Exporter depuis le client » de la page Importer :
+                                           # exporte les parties perso recentes et les envoie directement au site
 Options :
     --lockfile CHEMIN   chemin du lockfile si LoL n'est pas dans C:\\Riot Games
     --out DOSSIER       dossier de sortie (defaut : exports/ du projet ; donnees brutes dans exports/brut/)
@@ -26,6 +30,7 @@ import ssl
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
 from datetime import datetime
@@ -39,6 +44,9 @@ DEFAULT_LOCKFILES = [
 ]
 DDRAGON = "https://ddragon.leagueoflegends.com"
 ROLE_ORDER = ["TOP", "JGL", "MID", "ADC", "SUP"]
+# Sites autorises a recevoir les parties (envoi direct) : celui-ci, le serveur local de developpement,
+# et ceux listes dans scripts/site.txt (une adresse par ligne).
+ALLOWED_SITES = ["https://lol-team-tracker.netlify.app"]
 
 
 # ---------------------------------------------------------------- connexion LCU
@@ -224,6 +232,36 @@ def extract_builds(frames):
 
 
 # ---------------------------------------------------------------- main
+def allowed_site(site):
+    """Le lien lolteam:// peut etre ouvert par n'importe quelle page web : on n'envoie qu'aux sites connus."""
+    site = site.rstrip("/")
+    u = urllib.parse.urlparse(site)
+    if u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1"):
+        return True
+    extra = Path(__file__).resolve().parent / "site.txt"
+    sites = ALLOWED_SITES + ([l.strip().rstrip("/") for l in extra.read_text(encoding="utf-8").splitlines() if l.strip()]
+                             if extra.exists() else [])
+    return u.scheme == "https" and site in sites
+
+
+def upload(site, ticket, summary):
+    """Envoie un resume au site (page Importer) ; renvoie None si c'est bon, sinon le message d'erreur."""
+    data = json.dumps({"summary": summary}, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(site.rstrip("/") + "/api/export/upload", data=data, method="POST", headers={
+        "content-type": "application/json", "authorization": "Bearer " + ticket, "user-agent": "scrim-export"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+        return None
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode("utf-8")).get("error") or f"HTTP {e.code}"
+        except Exception:
+            return f"HTTP {e.code}"
+    except (urllib.error.URLError, OSError) as e:
+        return str(e)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Export de parties LoL via le client local")
     ap.add_argument("--game-id", type=int)
@@ -234,11 +272,47 @@ def main():
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "exports"))
     ap.add_argument("--all-items", action="store_true")
     ap.add_argument("--no-ddragon", action="store_true")
+    ap.add_argument("--from-raw", action="store_true",
+                    help="refait les resumes depuis les donnees brutes deja exportees (exports/brut), sans le client")
+    ap.add_argument("--protocol", help="lien lolteam://export?site=...&t=... (bouton de la page Importer)")
     args = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+
+    # Lance depuis le site : toutes les parties perso recentes, puis envoi direct.
+    site = ticket = None
+    if args.protocol:
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(args.protocol).query)
+        site, ticket = (q.get("site") or [""])[0], (q.get("t") or [""])[0]
+        if not site or not ticket:
+            sys.exit("[x] Lien d'export incomplet : relance l'export depuis la page Importer du site.")
+        if not allowed_site(site):
+            sys.exit(f"[x] Envoi refuse : {site} n'est pas un site connu. Ajoute son adresse dans scripts/site.txt si c'est bien le tien.")
+        args.all = True
+        print(f"Export vers {site}" + "\n")
+
+    if args.from_raw:
+        raw = Path(args.out) / "brut"
+        ids = [args.game_id] if args.game_id else sorted(int(f.stem.split("_")[1]) for f in raw.glob("game_*.json"))
+        if not ids:
+            sys.exit(f"[x] Aucune donnee brute dans {raw}.")
+        dd = ({}, {}, set(), set()) if args.no_ddragon else load_ddragon()
+        lcu = RawFiles(raw)
+        sent = 0
+        for game_id in ids:
+            prev = Path(args.out) / f"summary_{game_id}.json"
+            me_name = json.loads(prev.read_text(encoding="utf-8")).get("me", "") if prev.exists() else ""
+            summary = export_game(lcu, game_id, args, dd, me_name)
+            print()
+            if site and summary:
+                err = upload(site, ticket, summary)
+                print(f"[!] Echec de l'envoi de la partie {game_id} : {err}" if err else f"Partie {game_id} envoyee au site.")
+                sent += 0 if err else 1
+        if site:
+            print(f"=== {sent} partie(s) envoyee(s) au site ===")
+        return
 
     creds = find_credentials(args.lockfile)
     if not creds:
@@ -275,9 +349,36 @@ def main():
     me_name = me.get("gameName") or me.get("displayName")
     if me.get("tagLine"):
         me_name += "#" + me["tagLine"]
+    sent, failed = 0, []
     for game_id in ids:
-        export_game(lcu, game_id, args, dd, me_name)
+        summary = export_game(lcu, game_id, args, dd, me_name)
         print()
+        if site and summary:
+            err = upload(site, ticket, summary)
+            if err:
+                failed.append(f"{game_id} : {err}")
+            else:
+                sent += 1
+    if site:
+        print(f"=== {sent} partie(s) envoyee(s) au site ===")
+        for f in failed:
+            print(f"[!] Echec de l'envoi de la partie {f}")
+        if failed:
+            sys.exit(1)
+
+
+class RawFiles:
+    """Remplace le client : relit les données brutes déjà exportées (exports/brut)."""
+    def __init__(self, folder):
+        self.folder = folder
+
+    def get(self, path):
+        gid = path.rstrip("/").split("/")[-1]
+        kind = "timeline" if "game-timelines" in path else "game"
+        f = self.folder / f"{kind}_{gid}.json"
+        if not f.exists():
+            raise urllib.error.HTTPError(path, 404, "absent des donnees brutes", None, None)
+        return json.loads(f.read_text(encoding="utf-8"))
 
 
 def export_game(lcu, game_id, args, dd, me_name):
@@ -352,8 +453,10 @@ def export_game(lcu, game_id, args, dd, me_name):
         if kind == "CHAMPION_KILL":
             k, v = e.get("killerId"), e.get("victimId")
             team = team_of.get(k) if k else (300 - team_of.get(v, 100))  # exécuté : point pour l'équipe adverse
+            pos = e.get("position") or {}
             timeline_events.append({"t": t, "type": "kill", "team": team, "killer": champ_of.get(k), "victim": champ_of.get(v),
-                                    "assists": [champ_of.get(a) for a in e.get("assistingParticipantIds") or []]})
+                                    "assists": [champ_of.get(a) for a in e.get("assistingParticipantIds") or []],
+                                    "x": pos.get("x"), "y": pos.get("y")})
         elif kind == "ELITE_MONSTER_KILL":
             team = e.get("killerTeamId") or team_of.get(e.get("killerId"))
             timeline_events.append({"t": t, "type": (e.get("monsterType") or "").lower(),
@@ -404,6 +507,9 @@ def export_game(lcu, game_id, args, dd, me_name):
             "roleBoundItem": st.get("roleBoundItem") or None,  # emplacement de la quête de rôle
             # or total du joueur à chaque minute (graphique de répartition de l'or au fil de la game)
             "goldFrames": [((f.get("participantFrames") or {}).get(str(pid)) or {}).get("totalGold") or 0 for f in frames],
+            # position sur la carte à chaque minute (stats de placement : zones, proximité, carte de chaleur)
+            "posFrames": [[(pframe(f, pid).get("position") or {}).get("x", 0), (pframe(f, pid).get("position") or {}).get("y", 0)]
+                          for f in frames],
             "build": [{"time_ms": t, "time": mmss(t), "itemId": i, "item": item_names.get(i)} for t, i in build],
             "finalItems": [{"itemId": i, "item": item_names.get(i)}
                            for i in (st.get(f"item{k}", 0) for k in range(7)) if i],
@@ -444,6 +550,7 @@ def export_game(lcu, game_id, args, dd, me_name):
                "firstBlood": first_blood, "players": summary_players}
     (out / f"summary_{game_id}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nJSON enregistres dans {out.resolve()}")
+    return summary
 
 
 if __name__ == "__main__":

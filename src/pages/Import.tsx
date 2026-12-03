@@ -3,7 +3,7 @@
  * avec en option les timers d'items de scripts/live_recorder.py (live_*.json).
  * On vérifie et on complète (adversaire, regroupement en séries) avant d'enregistrer.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useApp } from "../lib/ctx";
 import { champByKey, norm, useDD } from "../lib/dd";
@@ -15,12 +15,12 @@ interface SumPlayer {
   participantId: number; name: string; team: 100 | 200; win: boolean; championId: number; champion: string; role: string | null;
   kills: number; deaths: number; assists: number; cs?: number; goldEarned?: number; damage?: number;
   visionScore?: number | null; wardsPlaced?: number | null; wardsKilled?: number | null; controlWards?: number | null;
-  spells?: (number | null)[]; roleBoundItem?: number | null; level?: number | null; goldFrames?: number[];
+  spells?: (number | null)[]; roleBoundItem?: number | null; level?: number | null; goldFrames?: number[]; posFrames?: number[][];
   runes?: { keystone?: number | null; primary?: number | null; sub?: number | null; perks?: number[] } | null;
   goldDiffAt15?: number | null; goldDiffAt25?: number | null; soloKills?: number | null; soloDeaths?: number | null;
   finalItems?: { itemId: number }[]; build?: { time_ms: number; itemId: number }[];
 }
-interface SumEvent { t: number; type: string; team: number | null; killer?: number | null; victim?: number | null; assists?: (number | null)[]; sub?: string | null; lane?: string | null; tier?: string | null }
+interface SumEvent { t: number; type: string; team: number | null; killer?: number | null; victim?: number | null; assists?: (number | null)[]; sub?: string | null; lane?: string | null; tier?: string | null; x?: number | null; y?: number | null }
 interface Summary { gameId: number; me?: string; date: number; durationSec: number; patch?: string; bans?: Record<string, number[]>; players: SumPlayer[]; events?: SumEvent[] }
 
 /** Sorts d'invocateur et quête de rôle d'un joueur de l'export. */
@@ -33,13 +33,18 @@ function spellsQuest(p: SumPlayer): { sp?: number[]; rq?: number; ru?: import(".
 
 const MONSTER: Record<string, string> = { dragon: "dragon", baron_nashor: "baron", riftherald: "herald", horde: "grubs", atakhan: "atakhan" };
 /** Déroulé de l'export -> événements de l'app, du point de vue de notre équipe. */
+/** Positions minute par minute, à plat (x0, y0, x1, y1…), limitées à 150 minutes. */
+const posOf = (p: SumPlayer): { pos?: number[] } =>
+  p.posFrames?.length ? { pos: p.posFrames.slice(0, 150).flatMap(([x, y]) => [Math.round(x || 0), Math.round(y || 0)]) } : {};
+
 function toEvents(evs: SumEvent[] | undefined, us: number): GameEvent[] {
   return (evs || []).flatMap((e): GameEvent[] => {
     if (e.team !== 100 && e.team !== 200) return [];
     const base = { t: Math.max(0, Math.round(e.t)), us: e.team === us };
     if (e.type === "kill") {
       const as = (e.assists || []).map((x) => champByKey(x || 0)).filter(Boolean);
-      return [{ ...base, k: "kill", a: champByKey(e.killer || 0) || undefined, b: champByKey(e.victim || 0) || undefined, ...(as.length ? { as } : {}) }];
+      const xy = e.x != null && e.y != null ? { x: Math.round(e.x), y: Math.round(e.y) } : {};
+      return [{ ...base, k: "kill", a: champByKey(e.killer || 0) || undefined, b: champByKey(e.victim || 0) || undefined, ...(as.length ? { as } : {}), ...xy }];
     }
     if (MONSTER[e.type]) return [{ ...base, k: MONSTER[e.type], ...(e.sub ? { sub: e.sub.replace(/_DRAGON$/, "") } : {}) }];
     if (e.type === "tower") return [{ ...base, k: "tower", sub: `${(e.lane || "").replace(/_LANE$/, "")}|${(e.tier || "").replace(/_TURRET$/, "")}` }];
@@ -93,17 +98,26 @@ export function ImportPage() {
 
   const onFiles = async (files: FileList | null) => {
     if (!files) return;
-    const newG: Summary[] = [], newL: Live[] = [], sk: string[] = [], again: Summary[] = [];
+    const list: { name: string; j: unknown }[] = [], bad: string[] = [];
     for (const f of Array.from(files)) {
-      try {
-        const j = JSON.parse(await f.text());
-        if (isSummary(j)) {
-          if (known.has(j.gameId)) { if (!refresh.some((g) => g.gameId === j.gameId) && !again.some((g) => g.gameId === j.gameId)) again.push(j); }
-          else if (games.some((g) => g.gameId === j.gameId) || newG.some((g) => g.gameId === j.gameId)) sk.push(`${f.name} : en double`);
-          else newG.push(j);
-        } else if (isLive(j)) newL.push(j);
-        else sk.push(`${f.name} : format non reconnu (attendu : summary_*.json ou live_*.json)`);
-      } catch { sk.push(`${f.name} : JSON illisible`); }
+      try { list.push({ name: f.name, j: JSON.parse(await f.text()) }); } catch { bad.push(`${f.name} : JSON illisible`); }
+    }
+    addParsed(list, bad);
+  };
+
+  /** Ajoute des exports déjà lus (fichiers déposés, ou parties envoyées par le script en un clic). */
+  const addParsed = (items: { name: string; j: unknown }[], bad: string[] = [], fromScript = false) => {
+    const newG: Summary[] = [], newL: Live[] = [], sk: string[] = [...bad], again: Summary[] = [];
+    for (const { name, j } of items) {
+      if (isSummary(j)) {
+        const dup = games.some((g) => g.gameId === j.gameId) || newG.some((g) => g.gameId === j.gameId);
+        // Export en un clic : les parties déjà importées (ou déjà dans la liste) sont ignorées sans message.
+        if (fromScript && (known.has(j.gameId) || dup)) continue;
+        if (known.has(j.gameId)) { if (!refresh.some((g) => g.gameId === j.gameId) && !again.some((g) => g.gameId === j.gameId)) again.push(j); }
+        else if (dup) sk.push(`${name} : en double`);
+        else newG.push(j);
+      } else if (isLive(j)) newL.push(j);
+      else sk.push(`${name} : format non reconnu (attendu : summary_*.json ou live_*.json)`);
     }
     const all = [...games, ...newG].sort((a, b) => a.date - b.date);
     // Regroupement automatique : une série par jour.
@@ -119,7 +133,49 @@ export function ImportPage() {
     newG.forEach((g) => g.players.filter((p) => p.team === sd[g.gameId]).forEach((p) => { if (!(p.name in mp)) mp[p.name] = autoPid(p.name, p.role); }));
     setRefresh([...refresh, ...again]);
     setGames(all); setLives([...lives, ...newL]); setSkipped(sk); setGroupOf(gOf); setGroups(grp); setSide(sd); setMap(mp);
+    return newG.length;
   };
+
+  // --- Export en un clic : le bouton ouvre le script local (lien lolteam://) avec un ticket temporaire,
+  // puis on récupère ici les parties qu'il envoie au site.
+  const [wait, setWait] = useState<{ until: number; got: number; fresh: number } | null>(null);
+  const addRef = useRef(addParsed);
+  addRef.current = addParsed;
+  const startExport = async () => {
+    try {
+      const { ticket } = await api<{ ticket: string }>("POST", "/api/export/ticket");
+      setWait({ until: Date.now() + 10 * 60e3, got: 0, fresh: 0 });
+      // Adresse du site en clair (sans %xx) : Windows passe le lien tel quel au script.
+      window.location.href = `lolteam://export?site=${location.origin}&t=${ticket}`;
+    } catch (e) { toast((e as Error).message, "err"); }
+  };
+  const polling = useRef(false);
+  const pollInbox = async (manual = false) => {
+    if (polling.current) return; // une seule lecture à la fois (sinon une partie pourrait arriver deux fois)
+    polling.current = true;
+    try {
+      const { items } = await api<{ items: unknown[] }>("GET", "/api/export/inbox");
+      if (items.length) {
+        const fresh = addRef.current(items.map((j) => ({ name: `partie ${(j as Summary).gameId}`, j })), [], true);
+        await api("DELETE", "/api/export/inbox", { ids: items.map((j) => (j as Summary).gameId) });
+        setWait((w) => (w ? { ...w, got: w.got + items.length, fresh: w.fresh + fresh } : w));
+        if (fresh) toast(`${fresh} partie${fresh > 1 ? "s" : ""} reçue${fresh > 1 ? "s" : ""} de l’export : vérifie-les ci-dessous puis enregistre.`);
+      } else if (manual) toast("Aucune partie reçue pour l’instant.");
+    } catch { /* réseau : on réessaie au prochain tour */ } finally { polling.current = false; }
+  };
+  useEffect(() => {
+    void pollInbox(); // parties envoyées pendant que la page était fermée
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!wait) return;
+    const id = window.setInterval(() => {
+      if (Date.now() > wait.until) { setWait(null); return; }
+      if (!document.hidden) void pollInbox();
+    }, 3000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wait?.until]);
 
   const ourNames = [...new Set(games.flatMap((g) => g.players.filter((p) => p.team === side[g.gameId]).map((p) => p.name)))];
   const champ = (p: SumPlayer) => champByKey(p.championId) || p.champion;
@@ -150,10 +206,12 @@ export function ImportPage() {
         ...spellsQuest(p),
         items: (p.finalItems || []).map((i) => i.itemId).slice(0, 8), ...(build ? { build } : {}),
         ...(p.goldFrames?.length ? { gf: p.goldFrames.slice(0, 150) } : {}),
+        ...posOf(p),
       });
       epicks.push(e ? {
         pid, champ: champ(e), k: e.kills, d: e.deaths, a: e.assists, cs: e.cs || 0, g: e.goldEarned || 0, vs: e.visionScore ?? null, cw: e.controlWards ?? null,
-        items: (e.finalItems || []).map((i) => i.itemId).slice(0, 8), ...spellsQuest(e),
+        items: (e.finalItems || []).map((i) => i.itemId).slice(0, 8), ...spellsQuest(e), ...posOf(e),
+        ...(e.goldFrames?.length ? { gf: e.goldFrames.slice(0, 150) } : {}),
       }
         : { pid, champ: "", k: 0, d: 0, a: 0, cs: 0, g: 0 });
     });
@@ -228,8 +286,10 @@ export function ImportPage() {
           if (out.rq == null && sq.rq) { out = { ...out, rq: sq.rq }; filled++; changed = true; }
           if (!out.ru?.k && sq.ru) { out = { ...out, ru: sq.ru }; filled++; changed = true; }
           if (out.lv == null && sq.lv) { out = { ...out, lv: sq.lv }; filled++; changed = true; }
-          // or par minute : seulement pour nos joueurs (graphiques de répartition dans l'équipe)
-          if (ours && !out.gf?.length && sp.goldFrames?.length) { out = { ...out, gf: sp.goldFrames.slice(0, 150) }; filled++; changed = true; }
+          // or minute par minute, des deux équipes (courbe d'avance en or de la game)
+          if (!out.gf?.length && sp.goldFrames?.length) { out = { ...out, gf: sp.goldFrames.slice(0, 150) }; filled++; changed = true; }
+          // positions minute par minute (les deux équipes : placement, vis-à-vis, jungler adverse)
+          if (!out.pos?.length && sp.posFrames?.length) { out = { ...out, ...posOf(sp) }; filled++; changed = true; }
           return out;
         };
         const picks = g.picks.map((pk) => {
@@ -250,14 +310,16 @@ export function ImportPage() {
         let events = g.events;
         if (!events?.length && sm.events?.length) { events = toEvents(sm.events, us); filled += events.length; changed = true; }
         else if (events?.length && sm.events?.length) {
-          // Assistances des kills (participation par phase) : ajoutées aux kills existants, sans toucher au reste.
-          const src = toEvents(sm.events, us).filter((e) => e.k === "kill" && e.as?.length);
+          // Assistances et position des kills : ajoutées aux kills existants, sans toucher au reste.
+          const src = toEvents(sm.events, us).filter((e) => e.k === "kill");
           events = events.map((e) => {
-            if (e.k !== "kill" || e.as) return e;
+            if (e.k !== "kill" || (e.as && e.x != null)) return e;
             const m = src.find((s) => s.t === e.t && s.a === e.a && s.b === e.b);
             if (!m) return e;
+            const add = { ...(!e.as && m.as?.length ? { as: m.as } : {}), ...(e.x == null && m.x != null ? { x: m.x, y: m.y } : {}) };
+            if (!Object.keys(add).length) return e;
             filled++; changed = true;
-            return { ...e, as: m.as };
+            return { ...e, ...add };
           });
         }
         return { ...g, picks, epicks, events };
@@ -280,9 +342,27 @@ export function ImportPage() {
     <>
       <div className="bar2"><h1>Importer des parties</h1></div>
       <div className="card">
-        <h2><span className="step">1</span>Fichiers exportés</h2>
-        <p className="mut">
-          Lance <code>python scripts/scrim_export.py --all</code> avec le client LoL ouvert, puis dépose ici les fichiers <code>summary_*.json</code> du dossier <code>exports/</code>.
+        <h2><span className="step">1</span>Parties exportées</h2>
+        <div className="xp1">
+          <button className="pri" onClick={() => void startExport()}>Exporter depuis le client</button>
+          <div className="mut small">
+            {wait ? (
+              <>
+                <b className="xp1-w">{wait.got
+                  ? `${wait.got} partie${wait.got > 1 ? "s" : ""} reçue${wait.got > 1 ? "s" : ""} · ${wait.fresh} nouvelle${wait.fresh > 1 ? "s" : ""}${wait.got > wait.fresh ? ` (${wait.got - wait.fresh} déjà importée${wait.got - wait.fresh > 1 ? "s" : ""})` : ""}`
+                  : "En attente des parties…"}</b>{" "}
+                Une fenêtre d’export s’ouvre sur ton PC (client LoL ouvert et connecté) ; les parties apparaissent ici toutes seules.
+                Rien ne s’ouvre ? Lance une fois <code>scripts/Installer l’export en un clic.bat</code>, puis réessaie.{" "}
+                <button className="lnk" onClick={() => void pollInbox(true)}>Vérifier maintenant</button> · <button className="lnk" onClick={() => setWait(null)}>Arrêter d’attendre</button>
+              </>
+            ) : (
+              <>Exporte les parties perso récentes du client LoL de ce PC et les ajoute ici, sans fichier à déposer. Les parties déjà importées sont ignorées.
+                Première fois : double-clique sur <code>scripts/Installer l’export en un clic.bat</code> dans le dossier du projet.</>
+            )}
+          </div>
+        </div>
+        <p className="mut">Ou à la main : 
+          lance <code>python scripts/scrim_export.py --all</code> avec le client LoL ouvert, puis dépose ici les fichiers <code>summary_*.json</code> du dossier <code>exports/</code>.
           Ajoute les <code>live_*.json</code> de <code>live_recorder.py</code> pour avoir les timers d’items.
         </p>
         <label className={`drop${drag ? " dg" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); void onFiles(e.dataTransfer.files); }}>

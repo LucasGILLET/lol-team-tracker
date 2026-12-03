@@ -40,12 +40,16 @@ export function PhaseTable({ rows, note }: { rows: PhaseRow[]; note?: string }) 
 
 function Fragment({ children }: { children: React.ReactNode }) { return <>{children}</>; }
 
-/** Aires empilées à 100 % : part de chaque joueur dans l'or gagné par l'équipe, par tranche de 2 minutes. */
+/**
+ * Part de chaque joueur dans l'or gagné par l'équipe, par tranche de 2 minutes :
+ * une courbe par joueur sur le même graphique, avec la ligne des 20 % (part égale).
+ */
 export function GoldShareChart({ g, names }: { g: Game; names: Record<string, { name: string; color: string }> }) {
   const data = goldIncomeShares(g);
   const box = useRef<HTMLDivElement>(null);
   const [cw, setCw] = useState(720);
   const [hi, setHi] = useState<number | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -55,42 +59,58 @@ export function GoldShareChart({ g, names }: { g: Game; names: Record<string, { 
   }, []);
   if (data.length < 2) return null;
   const pids = data[0].shares.map((s) => s.pid);
-  const W = Math.max(300, Math.min(cw || 720, 1100)), H = 170, L = 30, R = 10, T = 8, B = 22;
+  const W = Math.max(300, Math.min(cw || 720, 1100)), H = cw < 520 ? 200 : 230, L = 34, R = 12, T = 10, B = 22;
   const maxM = data[data.length - 1].m + 1;
+  const top = Math.min(1, Math.ceil(Math.max(0.3, ...data.flatMap((d) => d.shares.map((s) => s.v))) * 10) / 10);
   const x = (m: number) => L + (m / maxM) * (W - L - R);
-  const y = (v: number) => T + (1 - v) * (H - T - B);
-  // bandes empilées : bas = somme des joueurs précédents
-  const bands = pids.map((pid, k) => {
-    const top = data.map((d) => ({ m: d.m, v: d.shares.slice(0, k + 1).reduce((a, s) => a + s.v, 0) }));
-    const bot = data.map((d) => ({ m: d.m, v: d.shares.slice(0, k).reduce((a, s) => a + s.v, 0) }));
-    const pts = [...top.map((p) => `${x(p.m).toFixed(1)},${y(p.v).toFixed(1)}`), ...bot.reverse().map((p) => `${x(p.m).toFixed(1)},${y(p.v).toFixed(1)}`)];
-    return { pid, pts: pts.join(" ") };
-  });
+  const y = (v: number) => T + (1 - v / top) * (H - T - B);
+  const ticks = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].filter((v) => v <= top + 1e-9);
   const cur = hi != null ? data[hi] : null;
+  const order = focus ? [...pids.filter((p) => p !== focus), focus] : pids; // la courbe mise en avant passe devant
   return (
     <div className="gs" ref={box} onMouseLeave={() => setHi(null)}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Part de chaque joueur dans l’or gagné par l’équipe, au fil de la partie">
-        {[0, 0.25, 0.5, 0.75, 1].map((v) => (
+        {ticks.map((v) => (
           <g key={v}>
-            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="flow-grid" />
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v === 0.2 ? "gs-eq" : "flow-grid"} />
             <text x={L - 6} y={y(v) + 4} textAnchor="end" className="flow-t">{Math.round(v * 100)}</text>
           </g>
         ))}
-        {bands.map((b) => <polygon key={b.pid} points={b.pts} fill={names[b.pid]?.color || "#888"} stroke="var(--pn)" strokeWidth="1" opacity={cur ? 0.85 : 1} />)}
-        {[...Array(Math.floor(maxM / 5))].map((_, i) => (i + 1) * 5).map((m) => <text key={m} x={x(m)} y={H - 6} textAnchor="middle" className="flow-t">{m}</text>)}
-        {cur && <line x1={x(cur.m)} x2={x(cur.m)} y1={T} y2={H - B} stroke="#fff" strokeOpacity=".7" />}
+        {[...Array(Math.floor(maxM / 5))].map((_, i) => (i + 1) * 5).map((m) => <text key={m} x={x(m)} y={H - 5} textAnchor="middle" className="flow-t">{m}</text>)}
+        {cur && <line x1={x(cur.m)} x2={x(cur.m)} y1={T} y2={H - B} className="gs-x" />}
+        {order.map((pid) => {
+          const pts = data.map((d) => `${x(d.m).toFixed(1)},${y(d.shares.find((s) => s.pid === pid)?.v || 0).toFixed(1)}`).join(" ");
+          return (
+            <polyline key={pid} points={pts} fill="none" stroke={names[pid]?.color || "#888"} strokeWidth={focus === pid ? 3 : 2}
+              strokeLinejoin="round" strokeLinecap="round" opacity={focus && focus !== pid ? 0.25 : 1} />
+          );
+        })}
+        {cur && order.map((pid) => {
+          const v = cur.shares.find((s) => s.pid === pid)?.v || 0;
+          return <circle key={pid} cx={x(cur.m)} cy={y(v)} r="4" fill={names[pid]?.color || "#888"} stroke="var(--pn)" strokeWidth="2" opacity={focus && focus !== pid ? 0.25 : 1} />;
+        })}
         {data.map((d, i) => (
-          <rect key={i} x={x(d.m) - (W - L - R) / data.length / 2} y={T} width={(W - L - R) / data.length} height={H - T - B} fill="transparent" onMouseEnter={() => setHi(i)} />
+          <rect key={i} x={x(d.m) - (W - L - R) / data.length / 2} y={T} width={(W - L - R) / data.length} height={H - T - B} fill="transparent"
+            onMouseEnter={() => setHi(i)} onClick={() => setHi(i)} />
         ))}
       </svg>
       {cur && (
-        <div className="flow-tip" style={{ left: `${(x(cur.m) / W) * 100}%`, top: 0 }}>
-          <div className="flow-tip-h">Minutes {cur.m - 1}–{cur.m + 1} · or gagné</div>
+        <div className="flow-tip" style={{ left: `${Math.min(80, Math.max(20, (x(cur.m) / W) * 100))}%`, top: 0 }}>
+          <div className="flow-tip-h">Minutes {cur.m - 1}–{cur.m + 1} · part de l’or gagné</div>
           {[...cur.shares].sort((a, b) => b.v - a.v).map((s) => (
             <div key={s.pid}><i style={{ background: names[s.pid]?.color }} />{names[s.pid]?.name || "?"} · {Math.round(s.v * 100)} %</div>
           ))}
         </div>
       )}
+      <div className="flow-lg">
+        {pids.map((pid) => (
+          <button key={pid} type="button" className={`gs-lg${focus === pid ? " on" : ""}`} aria-pressed={focus === pid}
+            onClick={() => setFocus(focus === pid ? null : pid)}>
+            <i style={{ background: names[pid]?.color }} />{names[pid]?.name || "?"}
+          </button>
+        ))}
+        <span className="mut small">Pointillés : 20 % (part égale) · touche un nom pour isoler sa courbe</span>
+      </div>
     </div>
   );
 }

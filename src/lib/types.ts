@@ -37,6 +37,8 @@ export interface Pick {
   lv?: number | null;
   /** Or total du joueur à chaque minute (répartition de l'or au fil de la game). */
   gf?: number[];
+  /** Position sur la carte à chaque minute, à plat : x0, y0, x1, y1… (stats de placement). */
+  pos?: number[];
   items?: number[];
   build?: { t: number; id: number }[];
 }
@@ -46,7 +48,7 @@ export interface Pick {
  * k = kill | dragon | baron | herald | grubs | atakhan | tower | inhib.
  * Kill : a = tueur, b = victime (champions). Dragon : sub = élément. Tourelle : sub = "VOIE|NIVEAU". Inhibiteur : sub = voie.
  */
-export interface GameEvent { t: number; k: string; us: boolean; a?: string; b?: string; sub?: string; /** Kill : champions ayant l'assistance. */ as?: string[] }
+export interface GameEvent { t: number; k: string; us: boolean; a?: string; b?: string; sub?: string; /** Kill : champions ayant l'assistance. */ as?: string[]; /** Kill : position sur la carte. */ x?: number; y?: number }
 
 export interface Game {
   win: boolean;

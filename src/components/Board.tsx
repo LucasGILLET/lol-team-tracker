@@ -1,5 +1,5 @@
 /** Tableaux de match (une game, ou résumé du BO), portés de la v60. */
-import { useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { fD, fT, gdc, gpch, res, spl } from "../lib/format";
 import { boData } from "../lib/stats";
@@ -10,6 +10,9 @@ import { RoleIcon, Tkd } from "./icons";
 import { GameFlow } from "./GameFlow";
 import { RunePage } from "./RunePage";
 import { DraftView } from "./Draft";
+import { GameMap } from "./GameMap";
+import { goldLead, GoldLeadChart } from "./GoldLead";
+import { PlayerGameDetail } from "./PlayerGame";
 import { colorOf, GoldShareChart, PhaseTable, type PhaseRow } from "./Phases";
 import { goldShareByPhase, kpByPhase } from "../lib/phases";
 
@@ -137,10 +140,7 @@ function TeamShare({ g }: { g: Game }) {
     <div className="flow ts">
       <div className="flow-h"><b>Répartition dans l’équipe</b><span className="mut small">Qui prend les ressources et qui participe aux kills, phase par phase</span></div>
       {Object.keys(gold).length > 0 && (
-        <>
-          <GoldShareChart g={g} names={info} />
-          <div className="flow-lg">{g.picks.map((p) => <span key={p.pid}><i style={{ background: info[p.pid].color }} />{info[p.pid].name}</span>)}</div>
-        </>
+        <GoldShareChart g={g} names={info} />
       )}
       <PhaseTable rows={rows} />
     </div>
@@ -148,6 +148,36 @@ function TeamShare({ g }: { g: Game }) {
 }
 
 const Bans = ({ list }: { list: string[] }) => <>{list.map((x, i) => <span key={i} className="ban" title={x}><Badge c={x} /></span>)}</>;
+
+/** Sections sous le tableau d'une game (draft, déroulé, carte, répartition), regroupées en onglets. */
+const SEC_KEY = "game-section";
+function GameSections({ s, i }: { s: Series; i: number }) {
+  const { S, can } = useApp();
+  const g = s.games[i];
+  const secs = [
+    { k: "draft", l: "Draft", ok: !!g.draft || can("coach"), el: <DraftView s={s} gi={i} team={S.team} /> },
+    { k: "flow", l: "Déroulé", ok: !!g.events?.length, el: <GameFlow g={g} team={S.team} opp={s.opp} /> },
+    { k: "gold", l: "Or", ok: !!goldLead(g), el: <GoldLeadChart g={g} team={S.team} opp={s.opp} /> },
+    { k: "map", l: "Carte", ok: [...g.picks, ...(g.epicks || [])].some((p) => p.pos?.length), el: <GameMap g={g} team={S.team} opp={s.opp} /> },
+    { k: "share", l: "Répartition", ok: Object.keys(goldShareByPhase(g)).length > 0 || Object.keys(kpByPhase(g)).length > 0, el: <TeamShare g={g} /> },
+  ].filter((x) => x.ok);
+  const [cur, setCur] = useState(() => localStorage.getItem(SEC_KEY) || "flow");
+  if (!secs.length) return null;
+  const sec = secs.find((x) => x.k === cur) || secs.find((x) => x.k === "flow") || secs[0];
+  const pick = (k: string) => { setCur(k); try { localStorage.setItem(SEC_KEY, k); } catch { /* stockage indisponible */ } };
+  return (
+    <div className="gsec">
+      {secs.length > 1 && (
+        <div className="gsec-t" role="tablist" aria-label="Détails de la game">
+          {secs.map((x) => (
+            <button key={x.k} role="tab" aria-selected={x.k === sec.k} className={x.k === sec.k ? "on" : ""} onClick={() => pick(x.k)}>{x.l}</button>
+          ))}
+        </div>
+      )}
+      <div role="tabpanel" aria-label={sec.l}>{sec.el}</div>
+    </div>
+  );
+}
 
 export function GameBoard({ s, i }: { s: Series; i: number }) {
   const { S, can, saveSeries } = useApp();
@@ -165,6 +195,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
   const ob = spl(g.bo), eb = spl(g.bt);
   const patch = gpch(s, g);
   const [open, setOpen] = useState<number | null>(null);
+  const close = useCallback(() => setOpen(null), []);
   return (
     <div className="gm">
       <div className="gh">
@@ -189,23 +220,29 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
           const P = pl(p);
           const e = E[j] || NOPICK;
           const isOpen = open === j;
-          // Téléphone : ligne réduite (portrait + KDA) ; un appui sur la ligne affiche le détail (sorts, runes, items…).
+          // Un clic sur la ligne ouvre le détail du joueur sur la game (popup) ; sur téléphone la ligne reste réduite (portrait + KDA).
           const toggle = (ev: React.MouseEvent) => {
             if ((ev.target as HTMLElement).closest("a, button, select, label, input")) return;
             setOpen(isOpen ? null : j);
           };
           return (
-            <div className={`mu tap${isOpen ? " open" : ""}`} key={j} onClick={toggle}>
+            <Fragment key={j}>
+            <div className="mu tap" onClick={toggle}>
               <Half name={P.name} pid={P.id} p={p} t={tk} sd={side} dur={g.dur} cmvp={!!g.mvp && g.mvp === p.pid} />
               <div className="rc">
                 <span className="ri"><RoleIcon role={P.role} /></span>
                 {(p.g || e.g) ? <small className={`gd ${gdc(gdif[j])}`}>{fD(gdif[j])}</small> : null}
-                <button type="button" className="mu-more" aria-expanded={isOpen} aria-label={`${isOpen ? "Masquer" : "Afficher"} le détail de ${P.name}`} onClick={() => setOpen(isOpen ? null : j)}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <button type="button" className="mu-more" aria-haspopup="dialog" aria-label={`Détail de ${P.name} sur la game`} title="Détail de la game" onClick={() => setOpen(isOpen ? null : j)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 </button>
               </div>
               <Half name="Adversaire" p={e} t={ek} rev sd={os} dur={g.dur} cmvp={!!g.mvp && g.mvp === "e:" + p.pid} />
             </div>
+            {isOpen && (
+              <PlayerGameDetail s={s} g={g} gi={i} j={j} onClose={close}
+                head={<div className={`hf pgd-hf s${side === "Red" ? "R" : "B"}`}><Portrait c={p.champ} lv={p.lv} /><Loadout p={p} title={`${P.name} · ${p.champ || "?"}`} /><Build p={p} /></div>} />
+            )}
+            </Fragment>
           );
         })}
         {(ob.length > 0 || eb.length > 0) && (
@@ -216,9 +253,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
           </div>
         )}
       </div>
-      <DraftView s={s} gi={i} team={S.team} />
-      <GameFlow g={g} team={S.team} opp={s.opp} />
-      <TeamShare g={g} />
+      <GameSections s={s} i={i} />
     </div>
   );
 }
