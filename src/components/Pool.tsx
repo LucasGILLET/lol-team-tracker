@@ -174,7 +174,7 @@ function RealPool({ pl, pool, solo, R, edit, busy, onSet }: {
         ) : (
           <p className="mut small">
             Ses parties soloQ ne sont pas encore lues{solo.eta && solo.eta >= 60 ? ` (environ ${Math.round(solo.eta / 60)} min la première fois, quelques secondes ensuite)` : ""}.{" "}
-            <button type="button" className="lnk" onClick={solo.run}>Lire ses parties</button>
+            <button type="button" className="pri pool-go" onClick={solo.run}>Lire ses parties soloQ</button>
           </p>
         )}
       </div>

@@ -319,7 +319,7 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
   }));
   const region = c.region || (await (await db()).query<{ region: string }>("select region from team where id = 1"))[0]?.region || "euw";
   if (Math.random() < 0.05) await cachePrune();
-  const b = new Budget(Date.now() + 7000);
+  const b = new Budget(Date.now() + 6000);
   const profiles: Record<string, Profile> = {};
   let have = 0, need = 0;
   try {

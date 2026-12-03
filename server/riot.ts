@@ -62,6 +62,12 @@ export async function cacheGet<T>(key: string): Promise<T | undefined> {
   const r = await (await db()).query<{ data: T }>("select data from riot_cache where key = $1 and expires_at > now()", [key]);
   return r.length ? r[0].data : undefined;
 }
+/** Plusieurs clés en une seule requête (la base en ligne répond en dizaines de ms par requête). */
+export async function cacheGetMany<T>(keys: string[]): Promise<Map<string, T>> {
+  if (!keys.length) return new Map();
+  const r = await (await db()).query<{ key: string; data: T }>("select key, data from riot_cache where key = any($1) and expires_at > now()", [keys]);
+  return new Map(r.map((x) => [x.key, x.data]));
+}
 export async function cachePut(key: string, data: unknown, ttl: number) {
   await (await db()).query(
     `insert into riot_cache (key, data, expires_at) values ($1, $2::jsonb, now() + ($3 || ' seconds')::interval)
@@ -234,8 +240,9 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
     const pick = depth === "full" ? ids : sampleIds(ids);
     const matches: MatchLite[] = [];
     let missing = 0;
+    const known = await cacheGetMany<MatchLite>(pick.map((mid) => `m:${mid}`));
     for (const mid of pick) {
-      let m = await cacheGet<MatchLite>(`m:${mid}`);
+      let m = known.get(`m:${mid}`);
       if (!m && b.ok) {
         const r = await riot<{ info: { gameCreation: number; queueId: number; participants: {
           puuid: string; championName: string; teamPosition: string; win: boolean; kills: number; deaths: number; assists: number }[] } }>(reg, `/lol/match/v5/matches/${mid}`, b);

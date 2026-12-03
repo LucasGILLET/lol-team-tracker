@@ -1304,3 +1304,4 @@ a.rv-t:hover { text-decoration: underline; }
 .add-more:hover { color: var(--fg); border-color: var(--ac); background: rgba(79,131,255,.1); }
 /* En-têtes de colonnes : plus lisibles sur fond sombre */
 .ob-h, .pz-hd, .pgd-c thead th, .mtable thead th { color: #aeb6d0; font-weight: 700; }
+.pool-go { display: inline-block; margin-left: 6px; padding: 5px 12px; font-size: 13px; }
