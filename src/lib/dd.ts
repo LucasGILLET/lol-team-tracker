@@ -11,7 +11,7 @@ const SPECIAL: Record<string, string> = {
 export const norm = (x: string) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "");
 
 interface DDList { id: string; name: string; key: number }
-interface DDState { v: string | null; byNorm: Record<string, string>; byKey: Record<number, string>; names: string[] }
+interface DDState { v: string | null; byNorm: Record<string, string>; byKey: Record<number, string>; byId: Record<string, string>; names: string[] }
 
 let st: DDState = build(null, []);
 const subs = new Set<() => void>();
@@ -19,9 +19,10 @@ const subs = new Set<() => void>();
 function build(v: string | null, l: DDList[]): DDState {
   const byNorm: Record<string, string> = {};
   const byKey: Record<number, string> = {};
-  l.forEach((x) => { byNorm[norm(x.name)] = x.id; byKey[x.key] = x.name; });
+  const byId: Record<string, string> = {};
+  l.forEach((x) => { byNorm[norm(x.name)] = x.id; byKey[x.key] = x.name; byId[x.id] = x.name; });
   const names = [...new Set([...CHAMPS, ...l.map((x) => x.name)])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return { v, byNorm, byKey, names };
+  return { v, byNorm, byKey, byId, names };
 }
 
 try {
@@ -54,6 +55,9 @@ export const ddVer = () => st.v || "15.24.1";
 export const guessId = (c: string) => SPECIAL[c] || String(c).replace(/[^A-Za-z0-9]/g, "");
 export const chId = (c: string) => st.byNorm[norm(c)] || guessId(c);
 export const champByKey = (key: number) => st.byKey[key] || "";
+const UNSPECIAL = Object.fromEntries(Object.entries(SPECIAL).map(([n, id]) => [id, n]));
+/** Nom d'un champion à partir de son identifiant Riot (« MonkeyKing » → « Wukong »). */
+export const champById = (id: string) => st.byId[id] || UNSPECIAL[id] || st.names.find((x) => norm(x) === norm(id)) || id;
 /** Nom officiel d'un champion à partir d'une saisie approximative. */
 export const canonChamp = (n: string) => {
   const k = norm(n);

@@ -83,7 +83,9 @@ class Recorder:
             key = player_key(p)
             if key not in self.players:
                 self.players[key] = {"name": key, "champion": p.get("championName"),
-                                     "team": p.get("team"), "position": p.get("position") or None}
+                                     "team": p.get("team"), "position": p.get("position") or None,
+                                     # skin joue (numero du skin du champion, 0 = skin de base)
+                                     "skin": p.get("skinID"), "skinName": p.get("skinName") or None}
                 self.inventory[key] = Counter()
                 self.purchases[key] = []
                 self.removals[key] = []

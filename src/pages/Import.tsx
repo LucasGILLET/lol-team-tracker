@@ -52,7 +52,7 @@ function toEvents(evs: SumEvent[] | undefined, us: number): GameEvent[] {
     return [];
   });
 }
-interface Live { recordedAt: string; players: { name: string; champion: string; purchases: { time: number; itemId: number }[] }[] }
+interface Live { recordedAt: string; players: { name: string; champion: string; skin?: number | null; purchases: { time: number; itemId: number }[] }[] }
 
 const ROLE_ORDER = ["TOP", "JGL", "MID", "ADC", "SUP"];
 const ROLE_MAP: Record<string, string> = { TOP: "Top", JGL: "Jungle", MID: "Mid", ADC: "ADC", SUP: "Support" };
@@ -80,7 +80,8 @@ export function ImportPage() {
 
   const autoPid = (name: string, role: string | null): string => {
     const n = norm(name), base = norm(name.split("#")[0]);
-    const byRiot = roster.find((p) => p.riotId && (norm(p.riotId) === n || norm(p.riotId.split("#")[0]) === base));
+    // Riot ID principal ou compte secondaire du joueur.
+    const byRiot = roster.find((p) => [p.riotId, ...(p.alts || [])].some((id) => id && (norm(id) === n || norm(id.split("#")[0]) === base)));
     if (byRiot) return byRiot.id;
     const byName = roster.find((p) => norm(p.name) === base);
     if (byName) return byName.id;
@@ -88,7 +89,7 @@ export function ImportPage() {
     return roster.find((p) => p.role === r)?.id || "";
   };
   const ourTeamAuto = (g: Summary): 100 | 200 => {
-    const riot = new Set(roster.flatMap((p) => (p.riotId ? [norm(p.riotId), norm(p.riotId.split("#")[0])] : [])));
+    const riot = new Set(roster.flatMap((p) => [p.riotId, ...(p.alts || [])].filter(Boolean).flatMap((id) => [norm(id), norm(id.split("#")[0])])));
     const cnt = { 100: 0, 200: 0 };
     g.players.forEach((p) => { if (riot.has(norm(p.name)) || riot.has(norm(p.name.split("#")[0]))) cnt[p.team]++; });
     if (cnt[100] !== cnt[200]) return cnt[100] > cnt[200] ? 100 : 200;
@@ -116,7 +117,7 @@ export function ImportPage() {
         if (known.has(j.gameId)) { if (!refresh.some((g) => g.gameId === j.gameId) && !again.some((g) => g.gameId === j.gameId)) again.push(j); }
         else if (dup) sk.push(`${name} : en double`);
         else newG.push(j);
-      } else if (isLive(j)) newL.push(j);
+      } else if (isLive(j)) { if (![...lives, ...newL].some((l) => l.recordedAt === j.recordedAt)) newL.push(j); }
       else sk.push(`${name} : format non reconnu (attendu : summary_*.json ou live_*.json)`);
     }
     const all = [...games, ...newG].sort((a, b) => a.date - b.date);
@@ -154,11 +155,12 @@ export function ImportPage() {
     if (polling.current) return; // une seule lecture à la fois (sinon une partie pourrait arriver deux fois)
     polling.current = true;
     try {
-      const { items } = await api<{ items: unknown[] }>("GET", "/api/export/inbox");
+      const { items, keys } = await api<{ items: unknown[]; keys: number[] }>("GET", "/api/export/inbox");
       if (items.length) {
-        const fresh = addRef.current(items.map((j) => ({ name: `partie ${(j as Summary).gameId}`, j })), [], true);
-        await api("DELETE", "/api/export/inbox", { ids: items.map((j) => (j as Summary).gameId) });
-        setWait((w) => (w ? { ...w, got: w.got + items.length, fresh: w.fresh + fresh } : w));
+        const fresh = addRef.current(items.map((j) => ({ name: isLive(j) ? "enregistrement live" : `partie ${(j as Summary).gameId}`, j })), [], true);
+        await api("DELETE", "/api/export/inbox", { ids: keys });
+        const nGames = items.filter((j) => !isLive(j)).length;
+        setWait((w) => (w ? { ...w, got: w.got + nGames, fresh: w.fresh + fresh } : w));
         if (fresh) toast(`${fresh} partie${fresh > 1 ? "s" : ""} reçue${fresh > 1 ? "s" : ""} de l’export : vérifie-les ci-dessous puis enregistre.`);
       } else if (manual) toast("Aucune partie reçue pour l’instant.");
     } catch { /* réseau : on réessaie au prochain tour */ } finally { polling.current = false; }
@@ -181,10 +183,17 @@ export function ImportPage() {
   const champ = (p: SumPlayer) => champByKey(p.championId) || p.champion;
   const usedGroups = groups.map((_, i) => games.filter((g) => groupOf[g.gameId] === i)).map((l, i) => ({ i, list: l })).filter((x) => x.list.length);
 
+  const livePlayer = (g: Summary, p: SumPlayer) => {
+    const live = lives.find((l) => Math.abs(+new Date(l.recordedAt) - g.date) < 3 * 3600e3 && l.players.some((x) => norm(x.name) === norm(p.name)));
+    return live?.players.find((x) => norm(x.name) === norm(p.name));
+  };
+  /** Skin joué, si l'enregistrement en direct de la partie l'a vu (0 = skin de base : rien à garder). */
+  const liveSkin = (g: Summary, p: SumPlayer) => {
+    const s = livePlayer(g, p)?.skin;
+    return typeof s === "number" && s > 0 ? { skin: s } : {};
+  };
   const liveBuild = (g: Summary, p: SumPlayer) => {
-    const t = g.date;
-    const live = lives.find((l) => Math.abs(+new Date(l.recordedAt) - t) < 3 * 3600e3 && l.players.some((x) => norm(x.name) === norm(p.name)));
-    const lp = live?.players.find((x) => norm(x.name) === norm(p.name));
+    const lp = livePlayer(g, p);
     if (lp) return lp.purchases.map((x) => ({ t: Math.round(x.time), id: x.itemId }));
     return p.build?.length ? p.build.map((b) => ({ t: Math.round(b.time_ms / 1000), id: b.itemId })) : undefined;
   };
@@ -206,12 +215,12 @@ export function ImportPage() {
         ...spellsQuest(p),
         items: (p.finalItems || []).map((i) => i.itemId).slice(0, 8), ...(build ? { build } : {}),
         ...(p.goldFrames?.length ? { gf: p.goldFrames.slice(0, 150) } : {}),
-        ...posOf(p),
+        ...posOf(p), ...liveSkin(g, p),
       });
       epicks.push(e ? {
         pid, champ: champ(e), k: e.kills, d: e.deaths, a: e.assists, cs: e.cs || 0, g: e.goldEarned || 0, vs: e.visionScore ?? null, cw: e.controlWards ?? null,
         items: (e.finalItems || []).map((i) => i.itemId).slice(0, 8), ...spellsQuest(e), ...posOf(e),
-        ...(e.goldFrames?.length ? { gf: e.goldFrames.slice(0, 150) } : {}),
+        ...(e.goldFrames?.length ? { gf: e.goldFrames.slice(0, 150) } : {}), ...liveSkin(g, e),
       }
         : { pid, champ: "", k: 0, d: 0, a: 0, cs: 0, g: 0 });
     });
@@ -427,7 +436,7 @@ export function ImportPage() {
                   const win = !!ours[0]?.win;
                   return (
                     <div className="igame" key={g.gameId}>
-                      <span className={`rs ${win ? "fw" : "fl"}`}>{win ? "WIN" : "LOSS"}</span>
+                      <span className={`rs ${win ? "fw" : "fl"}`}>{win ? "VICTOIRE" : "DÉFAITE"}</span>
                       <span className="mut">{new Date(g.date).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {fT(g.durationSec || 0)}{g.patch ? ` · ${g.patch}` : ""}</span>
                       <span className="icn">{ours.map((p) => <span key={p.participantId} title={`${p.name} · ${champ(p)}`}><Badge c={champ(p)} /></span>)}</span>
                       <span className="mut">vs</span>

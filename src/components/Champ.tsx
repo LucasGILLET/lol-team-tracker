@@ -12,7 +12,7 @@ function useStep(c: string | undefined): [number, () => void] {
 
 const SQ = (id: string) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/champion/${id}.png`;
 // Recadrage carré (~40 Ko) : bien plus léger que l'illustration 1280×720 (~100 Ko) pour les petits portraits.
-const TILE = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/tiles/${id}_0.jpg`;
+const TILE = (id: string, skin = 0) => `https://ddragon.leagueoflegends.com/cdn/img/champion/tiles/${id}_${skin}.jpg`;
 const LOADING = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${id}_0.jpg`;
 
 export function Letters({ c }: { c: string }) {
@@ -32,16 +32,18 @@ export function Badge({ c }: { c: string }) {
   );
 }
 
-/** Portrait rectangulaire du tableau de match. */
-export function Portrait({ c, lv }: { c: string; lv?: number | null }) {
+/** Portrait rectangulaire du tableau de match (avec le skin joué s'il est connu, sinon le skin de base). */
+export function Portrait({ c, lv, skin }: { c: string; lv?: number | null; skin?: number | null }) {
   useDD();
-  const [step, next] = useStep(c);
+  const [step, next] = useStep(c + ":" + (skin || 0));
   if (!c) return <span className="pt" />;
   const id = chId(c);
+  // Un skin sans image (certains chromas) retombe sur le skin de base, puis sur l'icône.
+  const srcs = skin ? [TILE(id, skin), TILE(id), SQ(id)] : [TILE(id), SQ(id)];
   return (
     <span className="pt">
-      {step > 1 ? <span className="ph" /> : (
-        <img className="tile" src={step ? SQ(id) : TILE(id)} onError={next} loading="lazy" decoding="async" alt="" />
+      {step >= srcs.length ? <span className="ph" /> : (
+        <img className="tile" src={srcs[step]} onError={next} loading="lazy" decoding="async" alt="" />
       )}
       {lv ? <i className="lvl" title={`Niveau ${lv}`}>{lv}</i> : null}
     </span>

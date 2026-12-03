@@ -29,6 +29,7 @@ import re
 import ssl
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -244,9 +245,9 @@ def allowed_site(site):
     return u.scheme == "https" and site in sites
 
 
-def upload(site, ticket, summary):
-    """Envoie un resume au site (page Importer) ; renvoie None si c'est bon, sinon le message d'erreur."""
-    data = json.dumps({"summary": summary}, ensure_ascii=False).encode("utf-8")
+def upload(site, ticket, summary, kind="summary"):
+    """Envoie un resume (ou un enregistrement live) au site (page Importer) ; renvoie None si c'est bon, sinon l'erreur."""
+    data = json.dumps({kind: summary}, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(site.rstrip("/") + "/api/export/upload", data=data, method="POST", headers={
         "content-type": "application/json", "authorization": "Bearer " + ticket, "user-agent": "scrim-export"})
     try:
@@ -260,6 +261,30 @@ def upload(site, ticket, summary):
             return f"HTTP {e.code}"
     except (urllib.error.URLError, OSError) as e:
         return str(e)
+
+
+def upload_lives(site, ticket, out_dir):
+    """Envoie aussi les timers d'items enregistres par live_recorder.py (live_*.json des 3 derniers jours)."""
+    here = Path(__file__).resolve().parent
+    dirs = {Path(out_dir).resolve(), (here / "exports").resolve(), (Path.cwd() / "exports").resolve()}
+    files = sorted({f.resolve() for d in dirs if d.is_dir() for f in d.glob("live_*.json")
+                    if time.time() - f.stat().st_mtime < 3 * 86400})
+    sent = 0
+    for f in files:
+        try:
+            live = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print(f"[!] {f.name} illisible, ignore.")
+            continue
+        if not isinstance(live, dict) or "recordedAt" not in live:
+            continue
+        err = upload(site, ticket, live, "live")
+        if err:
+            print(f"[!] Echec de l'envoi de {f.name} : {err}")
+        else:
+            sent += 1
+    if sent:
+        print(f"{sent} enregistrement(s) live envoye(s) (timers d'items).")
 
 
 def main():
@@ -311,6 +336,7 @@ def main():
                 print(f"[!] Echec de l'envoi de la partie {game_id} : {err}" if err else f"Partie {game_id} envoyee au site.")
                 sent += 0 if err else 1
         if site:
+            upload_lives(site, ticket, args.out)
             print(f"=== {sent} partie(s) envoyee(s) au site ===")
         return
 
@@ -360,6 +386,7 @@ def main():
             else:
                 sent += 1
     if site:
+        upload_lives(site, ticket, args.out)
         print(f"=== {sent} partie(s) envoyee(s) au site ===")
         for f in failed:
             print(f"[!] Echec de l'envoi de la partie {f}")
