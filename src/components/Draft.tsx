@@ -1,6 +1,6 @@
 /** Draft d'une game : affichage (bans et picks numérotés dans l'ordre) et saisie par le coach. */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useMemo, useRef, useState } from "react";
+import { Modal } from "./Modal";
 import { useApp } from "../lib/ctx";
 import { CHAMPS, norm } from "../lib/dd";
 import { emptyDraft, fearlessBefore, ORDER, ourSide, prefill, stepsOf, toPlace, type DSide } from "../lib/draft";
@@ -80,18 +80,11 @@ function DraftEditor({ s, gi, team, onClose }: { s: Series; gi: number; team: st
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const search = useRef<HTMLInputElement>(null);
-  const closeBtn = useRef<HTMLButtonElement>(null);
   const fearless = useMemo(() => fearlessBefore(s, gi), [s, gi]);
   const place = toPlace(g, d);
   const used = new Set(d.s.filter(Boolean));
   const step = ORDER[cur];
 
-  useEffect(() => {
-    closeBtn.current?.focus();
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", k);
-    return () => document.removeEventListener("keydown", k);
-  }, [onClose]);
 
   const choose = (c: string) => {
     if (cur < 0) return;
@@ -120,10 +113,8 @@ function DraftEditor({ s, gi, team, onClose }: { s: Series; gi: number; team: st
     <button type="button" className="dr-chip" onClick={() => choose(c)} title={c}><Badge c={c} /><span>{c}</span></button>
   );
 
-  return createPortal(
-    <div className="gdm on" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="gdm-c dre" role="dialog" aria-modal="true" aria-label={`Draft de la game ${gi + 1}`}>
-        <button ref={closeBtn} className="gdm-x" onClick={onClose} aria-label="Fermer">✕</button>
+  return (
+    <Modal className="dre" label={`Draft de la game ${gi + 1}`} onClose={onClose}>
         <h2>Draft · Game {gi + 1}</h2>
         <div className="gdm-s">{team} vs {s.opp} · {us === "B" ? "nous sommes côté bleu (premier pick)" : "nous sommes côté rouge"}</div>
 
@@ -175,8 +166,6 @@ function DraftEditor({ s, gi, team, onClose }: { s: Series; gi: number; team: st
           {g.draft ? <button className="del" disabled={busy} onClick={() => { if (confirm("Supprimer la draft de cette game ?")) void save(null); }}>Supprimer</button> : null}
           <button disabled={busy} onClick={() => setD({ ...emptyDraft(), url: d.url })}>Tout vider</button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

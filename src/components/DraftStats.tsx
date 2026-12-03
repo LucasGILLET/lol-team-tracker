@@ -3,14 +3,13 @@
  * et du dernier pick (counter). Les bans viennent de la draft saisie, sinon de l'import.
  */
 import { useApp } from "../lib/ctx";
-import { ourSide, stepsOf } from "../lib/draft";
+import { bansOf, ourSide, stepsOf } from "../lib/draft";
 import { RoleIcon } from "./icons";
 import { Badge } from "./Champ";
 import { Carousel } from "./Carousel";
 import type { Game, Series } from "../lib/types";
 
 const pct = (w: number, n: number) => (n ? Math.round((100 * w) / n) : 0);
-const list = (x: string) => x.split(",").map((c) => c.trim()).filter(Boolean);
 const top = (m: Map<string, { n: number; w: number }>, k = 6) => [...m.entries()].sort((a, b) => b[1].n - a[1].n || b[1].w - a[1].w).slice(0, k);
 const bump = (m: Map<string, { n: number; w: number }>, key: string, win: boolean) => { const o = m.get(key) || { n: 0, w: 0 }; o.n++; if (win) o.w++; m.set(key, o); };
 
@@ -30,12 +29,10 @@ export function DraftStats() {
   };
 
   for (const { s, g } of all) {
-    const us = ourSide(g, s), them = us === "B" ? "R" : "B";
+    const us = ourSide(g, s);
     side[us].n++; if (g.win) side[us].w++;
     const d = g.draft && g.draft.s.some(Boolean) ? g.draft : null;
-    // Bans : la draft si elle est saisie, sinon ceux de l'import
-    const ob = d ? stepsOf(us, "ban").map((i) => d.s[i]).filter(Boolean) : list(g.bo || "");
-    const tb = d ? stepsOf(them, "ban").map((i) => d.s[i]).filter(Boolean) : list(g.bt || "");
+    const { ours: ob, theirs: tb } = bansOf(g, s);
     if (ob.length || tb.length) bansKnown++;
     ob.forEach((c) => bump(ourBans, c, g.win));
     tb.forEach((c) => bump(theirBans, c, g.win));
@@ -82,7 +79,7 @@ export function DraftStats() {
     <div className="pp-card ds" style={{ marginBottom: 14 }}>
       <h2>Draft</h2>
       <p className="mut small" style={{ margin: "-4px 0 10px" }}>
-        {drafts ? `${drafts} game${drafts > 1 ? "s" : ""} avec la draft saisie` : "Aucune draft saisie pour l’instant"} · bans connus sur {bansKnown} game{bansKnown > 1 ? "s" : ""} · scrims et tournois.
+        {drafts ? `${drafts} game${drafts > 1 ? "s" : ""} avec la draft saisie` : "Aucune draft saisie pour l’instant"} · bans connus sur {bansKnown} game{bansKnown > 1 ? "s" : ""} · selon les filtres de la page.
       </p>
       <Carousel className="ds-g" label="Stats de draft">
         <div className="ds-c">

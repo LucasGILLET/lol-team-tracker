@@ -57,3 +57,15 @@ export function fearlessBefore(s: Series, gi: number): Set<string> {
   s.games.slice(0, gi).forEach((g) => { g.picks.forEach((p) => p.champ && out.add(p.champ)); (g.epicks || []).forEach((p) => p.champ && out.add(p.champ)); });
   return out;
 }
+
+const champList = (x: string) => x.split(",").map((c) => c.trim()).filter(Boolean);
+
+/** Bans des deux équipes sur une game : la draft si elle est saisie, sinon ceux de l'import. */
+export function bansOf(g: Game, s: Series): { ours: string[]; theirs: string[] } {
+  const us = ourSide(g, s), them = us === "B" ? "R" : "B";
+  const d = g.draft && g.draft.s.some(Boolean) ? g.draft : null;
+  return {
+    ours: d ? stepsOf(us, "ban").map((i) => d.s[i]).filter(Boolean) : champList(g.bo || ""),
+    theirs: d ? stepsOf(them, "ban").map((i) => d.s[i]).filter(Boolean) : champList(g.bt || ""),
+  };
+}

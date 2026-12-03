@@ -1,5 +1,6 @@
 /** Tableaux de match (une game, ou résumé du BO), portés de la v60. */
 import { Fragment, useCallback, useState } from "react";
+import { tabKeys } from "../lib/tabkeys";
 import { useApp } from "../lib/ctx";
 import { fD, fT, gdc, gpch, res, spl } from "../lib/format";
 import { boData } from "../lib/stats";
@@ -11,9 +12,12 @@ import { GameFlow } from "./GameFlow";
 import { RunePage } from "./RunePage";
 import { DraftView } from "./Draft";
 import { GameMap } from "./GameMap";
-import { goldLead, GoldLeadChart } from "./GoldLead";
+import { GameReview } from "./Review";
+import { GoldLeadChart } from "./GoldLead";
+import { goldLead } from "../lib/gold";
 import { PlayerGameDetail } from "./PlayerGame";
-import { colorOf, GoldShareChart, PhaseTable, type PhaseRow } from "./Phases";
+import { GoldShareChart, PhaseTable, type PhaseRow } from "./Phases";
+import { colorOf, playerColors } from "../lib/colors";
 import { goldShareByPhase, kpByPhase } from "../lib/phases";
 
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((t, x) => t + f(x), 0);
@@ -112,7 +116,7 @@ function Half({ name, pid, p, t, rev, sd, dur, cmvp }: { name: string; pid?: str
   const kp = t ? Math.round((100 * (p.k + p.a)) / t) + "%" : "—";
   const sub = [kp + " KP", p.cs ? `${p.cs} CS${dur ? ` (${(p.cs / (dur / 60)).toFixed(1)}/min)` : ""}` : ""].filter(Boolean).join(" · ");
   const parts = [
-    <Portrait key="pt" c={p.champ} lv={p.lv} />,
+    <Portrait key="pt" c={p.champ} lv={p.lv} skin={p.skin} />,
     <Loadout key="lo" p={p} title={`${name} · ${p.champ || "?"}`} />,
     <div key="nm" className="nm">{rev || !pid ? <b>{name}</b> : <PlayerLink pid={pid} name={name} />}<span>{cmvp ? <i className="cmvp-b" title="MVP désigné par le coach">★ MVP</i> : null}{p.champ || "—"}</span></div>,
     <div key="kd" className="kd"><b>{p.k} / {p.d} / {p.a}</b><span>{sub}</span></div>,
@@ -132,9 +136,9 @@ function TeamShare({ g }: { g: Game }) {
   const { S } = useApp();
   const gold = goldShareByPhase(g), kp = kpByPhase(g);
   if (!Object.keys(gold).length && !Object.keys(kp).length) return null;
-  const ids = S.players.filter((p) => p.active).map((p) => p.id);
+  const colors = playerColors(S.players);
   const info: Record<string, { name: string; color: string }> = {};
-  g.picks.forEach((p, i) => { info[p.pid] = { name: S.players.find((x) => x.id === p.pid)?.name || "?", color: colorOf(ids, p.pid, i) }; });
+  g.picks.forEach((p, i) => { info[p.pid] = { name: S.players.find((x) => x.id === p.pid)?.name || "?", color: colorOf(colors, p.pid, i) }; });
   const rows: PhaseRow[] = g.picks.map((p) => ({ key: p.pid, name: `${info[p.pid].name}${p.champ ? ` · ${p.champ}` : ""}`, color: info[p.pid].color, gold: gold[p.pid] || [null, null, null], kp: kp[p.pid] || [null, null, null] }));
   return (
     <div className="flow ts">
@@ -159,6 +163,7 @@ function GameSections({ s, i }: { s: Series; i: number }) {
     { k: "flow", l: "Déroulé", ok: !!g.events?.length, el: <GameFlow g={g} team={S.team} opp={s.opp} /> },
     { k: "gold", l: "Or", ok: !!goldLead(g), el: <GoldLeadChart g={g} team={S.team} opp={s.opp} /> },
     { k: "map", l: "Carte", ok: [...g.picks, ...(g.epicks || [])].some((p) => p.pos?.length), el: <GameMap g={g} team={S.team} opp={s.opp} /> },
+    { k: "review", l: g.review?.notes?.length ? `Revue (${g.review.notes.length})` : "Revue", ok: !!g.review?.vod || !!g.review?.notes?.length || can("coach"), el: <GameReview s={s} gi={i} /> },
     { k: "share", l: "Répartition", ok: Object.keys(goldShareByPhase(g)).length > 0 || Object.keys(kpByPhase(g)).length > 0, el: <TeamShare g={g} /> },
   ].filter((x) => x.ok);
   const [cur, setCur] = useState(() => localStorage.getItem(SEC_KEY) || "flow");
@@ -168,9 +173,9 @@ function GameSections({ s, i }: { s: Series; i: number }) {
   return (
     <div className="gsec">
       {secs.length > 1 && (
-        <div className="gsec-t" role="tablist" aria-label="Détails de la game">
+        <div className="gsec-t" role="tablist" aria-label="Détails de la game" onKeyDown={tabKeys}>
           {secs.map((x) => (
-            <button key={x.k} role="tab" aria-selected={x.k === sec.k} className={x.k === sec.k ? "on" : ""} onClick={() => pick(x.k)}>{x.l}</button>
+            <button key={x.k} role="tab" aria-selected={x.k === sec.k} tabIndex={x.k === sec.k ? 0 : -1} className={x.k === sec.k ? "on" : ""} onClick={() => pick(x.k)}>{x.l}</button>
           ))}
         </div>
       )}
@@ -200,7 +205,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
     <div className="gm">
       <div className="gh">
         <b>Game {i + 1}</b>
-        <span className={`rs ${g.win ? "fw" : "fl"}`}>{g.win ? "WIN" : "LOSS"}</span>
+        <span className={`rs ${g.win ? "fw" : "fl"}`}>{g.win ? "VICTOIRE" : "DÉFAITE"}</span>
         {g.dur ? <span className="mut">Durée {fT(g.dur)}</span> : null}
         {patch ? <span className="fmt pch" title="Patch">Patch {patch}</span> : null}
         {can("coach") ? (
@@ -240,7 +245,7 @@ export function GameBoard({ s, i }: { s: Series; i: number }) {
             </div>
             {isOpen && (
               <PlayerGameDetail s={s} g={g} gi={i} j={j} onClose={close}
-                head={<div className={`hf pgd-hf s${side === "Red" ? "R" : "B"}`}><Portrait c={p.champ} lv={p.lv} /><Loadout p={p} title={`${P.name} · ${p.champ || "?"}`} /><Build p={p} /></div>} />
+                head={<div className={`hf pgd-hf s${side === "Red" ? "R" : "B"}`}><Portrait c={p.champ} lv={p.lv} skin={p.skin} /><Loadout p={p} title={`${P.name} · ${p.champ || "?"}`} /><Build p={p} /></div>} />
             )}
             </Fragment>
           );
@@ -269,7 +274,7 @@ export function BoardAll({ s }: { s: Series }) {
   const hasG = G.some((g) => g.picks.some((p, j) => p.g || ((g.epicks || [])[j] || NOPICK).g));
   const half = (rev: boolean, nameEl: JSX.Element, A: ReturnType<typeof boData>["D"][number]["A"], L: ReturnType<typeof boData>["D"][number]["L"], key: "p" | "e", best: number, coach = false) => {
     const parts = [
-      <div key="cs" className="cstrip">{L.map((x) => <span key={x.gi} title={`Game ${x.gi + 1} · ${x[key].champ || "—"}`}><Portrait c={x[key].champ} /></span>)}</div>,
+      <div key="cs" className="cstrip">{L.map((x) => <span key={x.gi} title={`Game ${x.gi + 1} · ${x[key].champ || "—"}`}><Portrait c={x[key].champ} skin={x[key].skin} /></span>)}</div>,
       <div key="nm" className="nm">{nameEl}<span>{coach ? <i className="cmvp-b" title="MVP du BO désigné par le coach">★ MVP coach</i> : null}{best ? <i className="mvp" title="MVP calculé (KP, écart d’or, CS/min, KDA)">MVP</i> : null}<em className="ng">{L.length} game{L.length > 1 ? "s" : ""}</em></span></div>,
       <div key="kd" className="kd"><b>{A.k} / {A.d} / {A.a}</b><span>{["KDA " + A.kda.toFixed(2), A.kp != null ? A.kp + "% KP" : "", A.cspm ? A.cspm.toFixed(1) + " CS/min" : ""].filter(Boolean).join(" · ")}</span></div>,
     ];
@@ -320,11 +325,11 @@ export function Boards({ s, initial }: { s: Series; initial?: number }) {
   const c = cur === "all" ? (n > 1 ? "all" : 0) : Math.min(cur, n - 1);
   return (
     <>
-      <div className="gtabs">
+      <div className="gtabs" role="tablist" aria-label="Games de la série" onKeyDown={tabKeys}>
         {s.games.map((g, i) => (
-          <button key={i} className={c === i ? "on" : ""} onClick={() => setCur(i)}><i className={g.win ? "fw" : "fl"} />Game {i + 1}</button>
+          <button key={i} role="tab" aria-selected={c === i} tabIndex={c === i ? 0 : -1} className={c === i ? "on" : ""} onClick={() => setCur(i)}><i className={g.win ? "fw" : "fl"} />Game {i + 1}</button>
         ))}
-        {n > 1 && <button className={c === "all" ? "on" : ""} onClick={() => setCur("all")}>Résumé</button>}
+        {n > 1 && <button role="tab" aria-selected={c === "all"} tabIndex={c === "all" ? 0 : -1} className={c === "all" ? "on" : ""} onClick={() => setCur("all")}>Résumé</button>}
       </div>
       <div className="gbody">{c === "all" ? <BoardAll s={s} /> : <GameBoard s={s} i={c} />}</div>
     </>
