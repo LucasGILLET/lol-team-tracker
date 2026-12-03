@@ -6,6 +6,7 @@
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "strict": true,
+    "noUnusedLocals": true,
     "noEmit": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
@@ -13,5 +14,5 @@
     "isolatedModules": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "server", "netlify", "vite.config.ts"]
+  "include": ["src", "server", "netlify", "tests", "vite.config.ts", "vitest.config.ts"]
 }

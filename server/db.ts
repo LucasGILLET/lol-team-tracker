@@ -16,6 +16,8 @@ const G = globalThis as unknown as { __ltt_db?: Promise<Db> };
 
 async function connect(): Promise<Db> {
   const url = process.env.DATABASE_URL;
+  // Garde-fou : les tests automatiques ne doivent jamais toucher la vraie base.
+  if (process.env.VITEST && url) throw new Error("Tests : DATABASE_URL doit être vide (base en mémoire uniquement).");
   if (url) {
     const { neon } = await import("@neondatabase/serverless");
     const sql = neon(url);
@@ -29,14 +31,15 @@ async function connect(): Promise<Db> {
   const { PGlite } = await import("@electric-sql/pglite");
   const path = await import("node:path");
   const fs = await import("node:fs");
-  const dir = path.resolve(process.cwd(), ".data/pglite");
-  fs.mkdirSync(path.dirname(dir), { recursive: true });
-  const pg = new PGlite(dir);
+  // PGLITE_DIR=memory : base jetable en mémoire (tests automatiques).
+  const mem = process.env.PGLITE_DIR === "memory";
+  const dir = path.resolve(process.cwd(), process.env.PGLITE_DIR && !mem ? process.env.PGLITE_DIR : ".data/pglite");
+  if (!mem) fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const pg = mem ? new PGlite() : new PGlite(dir);
   await pg.waitReady;
   // Fermeture propre sur Ctrl+C : évite de laisser un verrou (postmaster.pid) qui bloque le redémarrage.
   const close = () => { void pg.close().catch(() => undefined).finally(() => process.exit(0)); };
-  process.once("SIGINT", close);
-  process.once("SIGTERM", close);
+  if (!mem) { process.once("SIGINT", close); process.once("SIGTERM", close); }
   return {
     query: async (text, params = []) => (await pg.query(text, params)).rows as never,
     tx: async (stmts) => {
