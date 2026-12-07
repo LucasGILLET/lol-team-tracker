@@ -59,15 +59,16 @@ export function sampleIds(ids: string[], max = SAMPLE): string[] {
 
 // ------------------------------------------------------------------ cache en base
 /** Entrée gardée et date de sa lecture chez Riot (ms). `since` : ignorée si lue avant (bouton « Mettre à jour »). */
-export async function cacheEntry<T>(key: string, since?: number): Promise<{ data: T; at: number } | undefined> {
+export async function cacheEntry<T>(key: string, since?: number, stale = false): Promise<{ data: T; at: number } | undefined> {
+  // `stale` : accepte une entrée expirée (mieux vaut des données d'il y a quelques heures que rien).
   const r = await (await db()).query<{ data: T; at: string | number }>(
-    "select data, (extract(epoch from updated_at) * 1000)::bigint as at from riot_cache where key = $1 and expires_at > now()", [key]);
+    `select data, (extract(epoch from updated_at) * 1000)::bigint as at from riot_cache where key = $1${stale ? "" : " and expires_at > now()"}`, [key]);
   if (!r.length) return undefined;
   const at = Number(r[0].at);
   return since && at < since ? undefined : { data: r[0].data, at };
 }
-export async function cacheGet<T>(key: string, since?: number): Promise<T | undefined> {
-  return (await cacheEntry<T>(key, since))?.data;
+export async function cacheGet<T>(key: string, since?: number, stale = false): Promise<T | undefined> {
+  return (await cacheEntry<T>(key, since, stale))?.data;
 }
 /** Plusieurs clés en une seule requête (la base en ligne répond en dizaines de ms par requête). */
 export async function cacheGetMany<T>(keys: string[]): Promise<Map<string, T>> {
@@ -82,7 +83,8 @@ export async function cachePut(key: string, data: unknown, ttl: number) {
     [key, JSON.stringify(data), String(ttl)]);
 }
 export async function cachePrune() {
-  await (await db()).query("delete from riot_cache where expires_at < now()");
+  // Les entrées expirées restent un mois : elles servent quand Riot n'est pas relu tout de suite.
+  await (await db()).query("delete from riot_cache where expires_at < now() - interval '30 days'");
 }
 
 // ------------------------------------------------------------------ requêtes
@@ -170,6 +172,28 @@ export async function checkRiotId(riotId: string, region: string, b: Budget, sin
   }
 }
 
+// ------------------------------------------------------------------ historique des rangs
+const Q_OF: Record<string, "solo" | "flex"> = { RANKED_SOLO_5x5: "solo", RANKED_FLEX_SR: "flex" };
+/** Note le rang du jour (un par jour et par file), pour suivre les LP gagnés ou perdus sur la semaine. */
+async function recordRanks(riotId: string, league: { queueType: string; tier: string; rank: string; leaguePoints: number; wins: number; losses: number }[]) {
+  const d = await db();
+  for (const l of league) {
+    const q = Q_OF[l.queueType];
+    if (!q) continue;
+    await d.query(
+      `insert into rank_history (riot_id, day, queue, tier, rank, lp, wins, losses) values ($1, current_date, $2, $3, $4, $5, $6, $7)
+       on conflict (riot_id, day, queue) do update set tier = excluded.tier, rank = excluded.rank, lp = excluded.lp, wins = excluded.wins, losses = excluded.losses`,
+      [riotId.toLowerCase(), q, l.tier, l.rank, l.leaguePoints, l.wins, l.losses]);
+  }
+}
+/** Rang le plus ancien noté sur les 7 derniers jours (par file). */
+async function ranksBefore(riotId: string): Promise<Rank[]> {
+  const r = await (await db()).query<{ queue: "solo" | "flex"; tier: string; rank: string; lp: number; wins: number; losses: number }>(
+    `select distinct on (queue) queue, tier, rank, lp, wins, losses from rank_history
+     where riot_id = $1 and day >= current_date - 7 order by queue, day asc`, [riotId.toLowerCase()]);
+  return r.map((x) => ({ queue: x.queue, tier: x.tier, rank: x.rank, lp: x.lp, w: x.wins, l: x.losses }));
+}
+
 // ------------------------------------------------------------------ données d'un joueur
 export interface Rank { queue: "solo" | "flex"; tier: string; rank: string; lp: number; w: number; l: number }
 export interface ChampStat { c: string; n: number; w: number; k: number; d: number; a: number; /** Dernière partie sur ce champion (ms). */ last?: number }
@@ -192,6 +216,10 @@ export interface Profile {
   roleChamps: Record<string, ChampStat[]>;
   /** Date de lecture de la liste des parties chez Riot (ms). */
   at?: number;
+  /** Parties classées des 7 derniers jours, de la plus récente à la plus ancienne. */
+  week?: { at: number; q: number; c: string; r: string; w: boolean; k: number; d: number; a: number }[];
+  /** Rang noté il y a environ une semaine (le plus ancien des 7 derniers jours), pour l'évolution des LP. */
+  rankBefore?: Rank[];
 }
 
 interface Part { p: string; c: string; r: string; w: boolean; k: number; d: number; a: number }
@@ -212,6 +240,8 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
   Promise<{ done: true; profile: Profile } | { done: false; have: number; need: number }> {
   const plat = PLATFORM[region] || "euw1", reg = REGIONAL[region] || "europe", accHost = ACCOUNT_HOST[reg];
   const id = splitRiotId(riotId);
+  // Lecture « base seulement » (pas de temps pour Riot) : on se contente de ce qui est déjà lu.
+  const offline = !b.ok && !since;
   const empty = (found: boolean): Profile => ({ riotId, found, ranks: [], games: 0, wins: 0, roles: {}, champs: [], mastery: [], form: [], lastAt: 0, total: 0, roleChamps: {} });
   if (!id) return { done: true, profile: empty(false) };
   // Avant de connaître la liste des parties : estimation (une partie = une requête).
@@ -225,9 +255,13 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
     const puuid = acc.puuid;
 
     // 2. Classement, maîtrise, liste des parties classées
-    const lKey = `league:${plat}:${puuid}`, mKey = `mast:${plat}:${puuid}`, iKey = `ids90:${reg}:${puuid}`;
+    const lKey = `league:${plat}:${puuid}`, mKey = `mast:${plat}:${puuid}`, iKey = `rk90:${reg}:${puuid}`;
     let league = await cacheGet<{ queueType: string; tier: string; rank: string; leaguePoints: number; wins: number; losses: number }[]>(lKey, since);
-    if (!league && b.ok) { league = (await riot<typeof league>(plat, `/lol/league/v4/entries/by-puuid/${puuid}`, b)) || []; await cachePut(lKey, league, TTL.league); }
+    if (!league && b.ok) {
+      league = (await riot<typeof league>(plat, `/lol/league/v4/entries/by-puuid/${puuid}`, b)) || [];
+      await cachePut(lKey, league, TTL.league);
+      await recordRanks(riotId, league);
+    }
     let mast = await cacheGet<{ championId: number; championPoints: number; championLevel: number; lastPlayTime: number }[]>(mKey, since);
     if (!mast && b.ok) { mast = (await riot<typeof mast>(plat, `/lol/champion-mastery/v4/champion-masteries/by-puuid/${puuid}/top?count=10`, b)) || []; await cachePut(mKey, mast, TTL.mastery); }
     const idsHit = await cacheEntry<string[]>(iKey, since);
@@ -238,12 +272,18 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
       const all: string[] = [];
       for (let start = 0; start < MAX_IDS; start += 100) {
         if (!b.ok) break;
-        const page = (await riot<string[]>(reg, `/lol/match/v5/matches/by-puuid/${puuid}/ids?queue=420&startTime=${since}&start=${start}&count=100`, b)) || [];
+        const page = (await riot<string[]>(reg, `/lol/match/v5/matches/by-puuid/${puuid}/ids?type=ranked&startTime=${since}&start=${start}&count=100`, b)) || [];
         all.push(...page);
         if (page.length < 100) { ids = all; break; }
       }
       if (!ids && all.length >= MAX_IDS) ids = all;
       if (ids) { await cachePut(iKey, ids, TTL.ids); idsAt = Date.now(); }
+    }
+    // Lecture sans Riot (données en base seulement) : on se contente des dernières lues, même anciennes.
+    if (offline) {
+      league ||= await cacheGet<NonNullable<typeof league>>(lKey, undefined, true);
+      mast ||= await cacheGet<NonNullable<typeof mast>>(mKey, undefined, true);
+      if (!ids) { const old = await cacheEntry<string[]>(iKey, undefined, true); if (old) { ids = old.data; idsAt = old.at; } }
     }
     if (!league || !mast || !ids) return { done: false, have: [acc, league, mast, ids].filter(Boolean).length, need };
 
@@ -265,10 +305,12 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
       }
       if (m) matches.push(m); else missing++;
     }
-    if (missing && !b.ok) return { done: false, have: 4 + pick.length - missing, need: 4 + pick.length };
+    // Quelques parties pas encore lues (le serveur est en train de les lire) : en lecture « base seulement »,
+    // le profil est fait avec les autres, sauf s'il en manque trop.
+    if (missing && !b.ok && !(offline && missing * 2 < pick.length)) return { done: false, have: 4 + pick.length - missing, need: 4 + pick.length };
 
     // 4. Profil
-    const mine = matches.map((m) => ({ at: m.at, x: m.parts.find((p) => p.p === puuid) })).filter((m) => m.x).sort((a, c) => c.at - a.at) as { at: number; x: Part }[];
+    const mine = matches.map((m) => ({ at: m.at, q: m.q, x: m.parts.find((p) => p.p === puuid) })).filter((m) => m.x).sort((a, c) => c.at - a.at) as { at: number; q: number; x: Part }[];
     const roles: Record<string, number> = {};
     const champs = new Map<string, ChampStat>();
     const byRole = new Map<string, Map<string, ChampStat>>();
@@ -297,6 +339,8 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
       form: mine.map((m) => m.x.w),
       lastAt: mine[0]?.at || 0,
       total: ids.length, at: idsAt,
+      week: mine.filter((m) => m.at > Date.now() - 7 * 864e5).map((m) => ({ at: m.at, q: m.q, c: m.x.c, r: m.x.r, w: m.x.w, k: m.x.k, d: m.x.d, a: m.x.a })),
+      rankBefore: await ranksBefore(riotId),
     } };
   } catch (e) {
     if (e instanceof RetryLater) return { done: false, have: 0, need };

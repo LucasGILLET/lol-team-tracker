@@ -200,6 +200,39 @@ describe("préparation (API Riot)", () => {
       expect(matchCalls).toBe(90);
     } finally { vi.stubGlobal("fetch", real); }
   });
+  it("lit en arrière-plan les comptes demandés, puis les sert depuis la base", async () => {
+    process.env.RIOT_API_KEY = "test";
+    const real = globalThis.fetch;
+    let idsQuery = "";
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname.includes("/accounts/by-riot-id/")) return ok({ puuid: "PUQ" });
+      if (u.pathname.includes("/league/v4/")) return ok([{ queueType: "RANKED_SOLO_5x5", tier: "GOLD", rank: "I", leaguePoints: 50, wins: 10, losses: 8 }]);
+      if (u.pathname.includes("/champion-mastery/")) return ok([]);
+      if (u.pathname.endsWith("/ids")) { idsQuery = u.search; return ok(["EUW1_7001", "EUW1_7002"]); }
+      const n = Number(u.pathname.split("_")[1]);
+      return ok({ info: { gameCreation: Date.now() - (n - 7000) * 3600e3, queueId: n === 7001 ? 420 : 440,
+        participants: [{ puuid: "PUQ", championName: "Nami", teamPosition: "UTILITY", win: true, kills: 1, deaths: 1, assists: 9 }] } });
+    });
+    try {
+      const { runWorker } = await import("../server/worker");
+      // Avant la lecture : rien en base.
+      const before = await call("POST", "/api/prep/step", { players: ["Fond#EUW"], cached: true });
+      expect(before.data.profiles["Fond#EUW"]).toBeUndefined();
+      const q = await call("POST", "/api/riot/queue", { players: ["Fond#EUW"] });
+      expect(q.data.state[0]).toMatchObject({ id: "fond#euw", done: false });
+      expect(await runWorker(Date.now() + 20000)).toBe(0);
+      const st = await call("GET", "/api/riot/queue?ids=Fond%23EUW");
+      expect(st.data.state[0].done).toBe(true);
+      // Toutes les parties classées (solo et flex), la semaine et le rang du jour.
+      expect(idsQuery).toContain("type=ranked");
+      const p = (await call("POST", "/api/prep/step", { players: ["Fond#EUW"], cached: true })).data.profiles["Fond#EUW"];
+      expect(p).toMatchObject({ found: true, games: 2 });
+      expect(p.week.map((g: { q: number }) => g.q).sort()).toEqual([420, 440]);
+      expect(p.rankBefore[0]).toMatchObject({ queue: "solo", tier: "GOLD", lp: 50 });
+    } finally { vi.stubGlobal("fetch", real); }
+  });
   it("s'arrête et demande d'attendre quand Riot limite", async () => {
     const real = globalThis.fetch;
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "7" } }));

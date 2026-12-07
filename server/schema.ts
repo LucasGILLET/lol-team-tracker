@@ -125,6 +125,31 @@ create table if not exists riot_cache (
 );
 -- Date de lecture chez Riot : un bouton « Mettre à jour » relit ce qui est plus ancien que le clic.
 alter table riot_cache add column if not exists updated_at timestamptz not null default now();
+-- Rang de chaque compte, noté chaque jour où il est lu (évolution des LP sur la semaine).
+create table if not exists rank_history (
+  riot_id text not null,
+  day     date not null,
+  queue   text not null,
+  tier    text not null,
+  rank    text not null,
+  lp      int not null,
+  wins    int not null,
+  losses  int not null,
+  primary key (riot_id, day, queue)
+);
+-- Lectures Riot demandées : faites par le serveur en arrière-plan, même l'appli fermée.
+create table if not exists riot_queue (
+  riot_id      text not null,
+  region       text not null,
+  depth        text not null default 'full',
+  since        bigint,
+  requested_at timestamptz not null default now(),
+  done_at      timestamptz,
+  have         int not null default 0,
+  need         int not null default 0,
+  err          text,
+  primary key (riot_id, region)
+);
 
 -- Export en un clic : ticket temporaire (haché) donné au script d'export local, et parties envoyées par ce script
 -- en attente sur la page Importer.

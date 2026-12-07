@@ -19,6 +19,7 @@ import type { Player } from "../lib/types";
 
 const LAST_KEY = "prep-last";
 const DEPTH_KEY = "prep-depth";
+const PENDING_KEY = "prep-pending";
 interface Saved {
   at: number; opp: string; ours: string[]; theirs: string[]; region?: string; profiles: Record<string, Profile>;
   /** Postes choisis à la main (Riot ID → poste), prioritaires sur l'effectif et sur le poste deviné. */
@@ -48,6 +49,14 @@ export function Prep({ sub }: { sub?: string }) {
   useEffect(() => { loadPro(); }, []);
   const meta = useMemo(() => buildMeta(pro === "err" ? null : pro, S), [pro, S]);
 
+  // Une préparation lancée avant de fermer la page : on reprend le suivi (le serveur a continué à lire).
+  useEffect(() => {
+    let p: Saved | null = null;
+    try { p = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch { /* illisible */ }
+    if (p && Date.now() - p.at < 86400e3) void run(p, false);
+    else try { localStorage.removeItem(PENDING_KEY); } catch { /* stockage indisponible */ }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const upcoming = S.planned.filter((p) => p.date >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const pickPlan = (id: string) => {
     const p = S.planned.find((x) => x.id === id);
@@ -57,10 +66,10 @@ export function Prep({ sub }: { sub?: string }) {
   };
 
   /** `again` : « Mettre à jour » une préparation déjà faite (mêmes joueurs, relus chez Riot). */
-  const run = async (again?: Saved) => {
+  const run = async (again?: Saved, update = true) => {
     const a = again ? { ids: again.ours, region: again.region } : parsePlayers(ours);
     const b = again ? { ids: again.theirs, region: again.region } : parsePlayers(theirs);
-    const since = again ? Date.now() : undefined;
+    const since = again && update ? Date.now() : undefined;
     if (!a.ids.length || !b.ids.length) { toast("Il faut au moins un joueur de chaque côté.", "err"); return; }
     const bad = [...a.ids, ...b.ids].filter((x) => !x.includes("#"));
     if (bad.length) { toast(`Riot ID incomplet (il manque #TAG) : ${bad.join(", ")}`, "err"); return; }
@@ -70,6 +79,9 @@ export function Prep({ sub }: { sub?: string }) {
     const all = [...new Set([...a.ids, ...a.ids.flatMap(altsOf), ...b.ids])];
     stop.current = false;
     setBusy({ done: 0, total: all.length, wait: 0, eta: 0 });
+    // Préparation en cours : reprise automatiquement si la page est fermée puis rouverte (le serveur continue).
+    const pend: Saved = { at: Date.now(), opp: again ? again.opp : opp.trim(), ours: a.ids, theirs: b.ids, region, profiles: {}, roles: data?.roles };
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify(pend)); } catch { /* stockage plein */ }
     try {
       // Quota Riot presque atteint : loadProfiles attend ce que le serveur demande (compte à rebours affiché).
       const { profiles: got, complete } = await loadProfiles(all, { depth, region, since, stop: () => stop.current, onProgress: setBusy });
@@ -77,6 +89,7 @@ export function Prep({ sub }: { sub?: string }) {
       const saved: Saved = { at: Date.now(), opp: again ? again.opp : opp.trim(), ours: a.ids, theirs: b.ids, region, profiles: got, roles: data?.roles };
       setData(saved);
       try { localStorage.setItem(LAST_KEY, JSON.stringify(saved)); } catch { /* stockage plein */ }
+      try { localStorage.removeItem(PENDING_KEY); } catch { /* stockage indisponible */ }
       if (!complete) toast("Certains joueurs n'ont pas pu être chargés, relance pour compléter.", "err");
     } catch (e) {
       toast((e as Error).message, "err");
@@ -130,7 +143,7 @@ export function Prep({ sub }: { sub?: string }) {
             <span className="mut">
               {Math.floor(busy.done)} / {busy.total} joueurs
               {busy.eta >= 60 && ` · environ ${Math.round(busy.eta / 60)} min restantes`}
-              {busy.wait > 0 && ` · limite de requêtes Riot, reprise dans ${busy.wait} s`}
+              {" · continue même si tu fermes l’appli"}
             </span>
           </div>
         )}

@@ -142,6 +142,8 @@ function useSoloQ(ids: string[], region?: string, onUpdated?: () => void): Solo 
       if (stopped.current) return;
       const profile = mergeProfiles(ids.map((id) => r.profiles[id]));
       setSt({ state: r.complete ? "done" : "partial", profile: r.complete ? profile : undefined, eta: r.eta });
+      // Le serveur est déjà en train de lire ses parties (demandé plus tôt) : on suit l'avancement.
+      if (once && r.pending) void go(false);
       if (since && r.complete) onUpdated?.();
     } catch (e) {
       setSt(e instanceof ApiError && e.status === 503 ? { state: "off" } : { state: "err", msg: (e as Error).message });
@@ -176,7 +178,7 @@ function RealPool({ pl, pool, solo, R, edit, busy, onSet }: {
           <div className="prep-pg" role="status" aria-live="polite">
             <div className="prep-bar"><i style={{ width: `${Math.round((100 * p.done) / Math.max(1, p.total))}%` }} /></div>
             <span className="mut small">
-              Lecture des parties chez Riot{p.eta >= 60 ? ` · environ ${Math.round(p.eta / 60)} min restantes` : ""}{p.wait > 0 ? ` · reprise dans ${p.wait} s` : ""}
+              Lecture des parties chez Riot{p.eta >= 60 ? ` · environ ${Math.round(p.eta / 60)} min restantes` : ""} · continue même si tu fermes l’appli
               {" "}<button type="button" className="lnk" onClick={solo.stop}>Arrêter</button>
             </span>
           </div>

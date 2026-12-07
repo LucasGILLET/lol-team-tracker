@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db, type Stmt } from "./db";
 import { Budget, cachePrune, checkRiotId, playerStep, RiotError, type Profile } from "./riot";
 import { proMeta } from "./meta";
+import { enqueue, kickWorker, queueState, type QueueRow } from "./worker";
 import { DISCORD_RE, discordLine, postDiscord } from "./discord";
 import { Creds, RoleZ, SeriesZ, type SeriesIn } from "./validation";
 import {
@@ -318,10 +319,12 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
     depth: z.enum(["fast", "full"]).optional(),
     /** Bouton « Mettre à jour » : relire chez Riot ce qui a été lu avant ce moment (ms). */
     since: z.number().int().positive().optional(),
+    /** Seulement ce qui est déjà en base (les lectures chez Riot se font en arrière-plan). */
+    cached: z.boolean().optional(),
   }));
   const region = c.region || (await (await db()).query<{ region: string }>("select region from team where id = 1"))[0]?.region || "euw";
   if (Math.random() < 0.05) await cachePrune();
-  const b = new Budget(Date.now() + 6000);
+  const b = new Budget(c.cached ? 0 : Date.now() + 6000);
   const profiles: Record<string, Profile> = {};
   let have = 0, need = 0;
   try {
@@ -338,6 +341,38 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
     throw e;
   }
   return json({ profiles, wait: b.wait, have, need });
+});
+
+// --- lectures Riot en arrière-plan : demandées ici, faites par le serveur même l'appli fermée
+const RegionZ = z.enum(["euw", "eune", "na", "kr", "br", "lan", "las", "oce", "tr", "ru", "jp", "me", "sg", "tw", "vn"]);
+const teamRegion = async () => (await (await db()).query<{ region: string }>("select region from team where id = 1"))[0]?.region || "euw";
+const queueView = (rows: QueueRow[]) => rows.map((r) => ({ id: r.riot_id, done: !!r.done_at, have: r.have, need: r.need, err: r.err || undefined }));
+
+route("POST", "/api/riot/queue", "player", async ({ req }) => {
+  const c = await body(req, z.object({
+    players: z.array(z.string().trim().min(3).max(40)).min(1).max(15),
+    region: RegionZ.optional(),
+    depth: z.enum(["fast", "full"]).default("full"),
+    since: z.number().int().positive().optional(),
+  }));
+  if (!process.env.RIOT_API_KEY) throw new HttpError(503, "Clé Riot absente : ajoute RIOT_API_KEY dans les réglages du serveur.");
+  const region = c.region || await teamRegion();
+  const since = c.since && c.since <= Date.now() ? c.since : undefined;
+  await enqueue(c.players, region, c.depth, since);
+  // Mise à jour demandée : l'icône des joueurs de l'équipe concernés est relue tout de suite.
+  if (since) await refreshIcons(region, c.players, since);
+  await kickWorker();
+  return json({ state: queueView(await queueState(c.players, region)) });
+});
+
+route("GET", "/api/riot/queue", "player", async ({ req }) => {
+  const url = new URL(req.url);
+  const ids = (url.searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 15);
+  const region = RegionZ.safeParse(url.searchParams.get("region")).data || await teamRegion();
+  const state = await queueState(ids, region);
+  // Rien n'avance depuis un moment (travailleur arrêté) : on le relance.
+  if (state.some((r) => !r.done_at)) await kickWorker();
+  return json({ state: queueView(state) });
 });
 
 // Méta pro (picks et bans des games pro récentes), gardée 12 h.

@@ -23,7 +23,12 @@ export interface Profile {
   accounts?: string[];
   /** Date de lecture des parties chez Riot (ms). */
   at?: number;
+  /** Parties classées des 7 derniers jours (q : 420 solo/duo, 440 flex), de la plus récente à la plus ancienne. */
+  week?: WeekGame[];
+  /** Rang noté il y a environ une semaine (le plus ancien des 7 derniers jours). */
+  rankBefore?: Rank[];
 }
+export interface WeekGame { at: number; q: number; c: string; r: string; w: boolean; k: number; d: number; a: number; acc?: string }
 
 /** Additionne des stats de champions (même champion sur plusieurs comptes). */
 function sumChamps(lists: ChampStat[][]): ChampStat[] {
@@ -66,6 +71,8 @@ export function mergeProfiles(list: (Profile | undefined)[]): Profile | undefine
     form: latest.form, lastAt: latest.lastAt,
     accounts: ok.map((p) => p.riotId),
     at: Math.min(...ok.map((p) => p.at || Date.now())),
+    week: ok.flatMap((p) => (p.week || []).map((g) => ({ ...g, acc: p.riotId }))).sort((a, b) => b.at - a.at),
+    rankBefore: main.rankBefore,
   };
 }
 
