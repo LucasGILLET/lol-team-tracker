@@ -8,7 +8,7 @@ import { plBest, splashOf } from "./lib/stats";
 import type { Me, MemberRole, Series, Tab, TeamState } from "./lib/types";
 import { Drawer } from "./components/Drawer";
 import { Loader } from "./components/Loader";
-import { NavIcon, TabBar, UserMenu } from "./components/MobileNav";
+import { linkClick, NavIcon, pathOf, TabBar, UserMenu } from "./components/MobileNav";
 import { logoUrl, TeamLogo } from "./components/TeamLogo";
 import { AuthScreen, ResetScreen } from "./pages/Auth";
 import { Home, PlanningPage } from "./pages/Home";
@@ -63,7 +63,6 @@ const parsePath = (): { tab: Tab; sub?: string } => {
   const tab = (TAB_LIST.includes(t as Tab) ? t : "home") as Tab;
   return { tab, sub: sub ? decodeURIComponent(sub) : undefined };
 };
-const pathOf = (tab: Tab, sub?: string) => (tab === "home" ? "/" : "/" + tab + (sub ? "/" + encodeURIComponent(sub) : ""));
 
 function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => void; offlineAt?: number; initial?: TeamState }) {
   const [S, setS] = useState<TeamState | null>(initial || null);
@@ -195,7 +194,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
       <header className="top">
         <div className="brand"><TeamLogo className="" team={S.team} v={S.logo} /><span>{S.team}</span></div>
         <nav id="nav">
-          {TABS.slice(0, 6).map(([k, v]) => <button key={k} className={k === cur ? "on" : ""} aria-current={k === cur ? "page" : undefined} onClick={() => { nav(k); window.scrollTo(0, 0); }}><NavIcon tab={k} />{v}</button>)}
+          {TABS.slice(0, 6).map(([k, v]) => <a key={k} href={pathOf(k)} className={"nl" + (k === cur ? " on" : "")} aria-current={k === cur ? "page" : undefined} onClick={linkClick(() => { nav(k); window.scrollTo(0, 0); })}><NavIcon tab={k} />{v}</a>)}
         </nav>
         {can("coach")
           ? <button className="pri" onClick={() => ctx.openDr()}>+ Saisir</button>

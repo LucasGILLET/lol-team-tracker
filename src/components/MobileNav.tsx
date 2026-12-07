@@ -31,17 +31,29 @@ export function NavIcon({ tab }: { tab: Tab }) {
   return ICONS[tab] ? <svg className="nav-ic" viewBox="0 0 24 24" aria-hidden="true">{ICONS[tab]}</svg> : null;
 }
 
+/** Adresse d'une page (l'Aperçu est à la racine /). */
+export const pathOf = (tab: Tab, sub?: string) => (tab === "home" ? "/" : "/" + tab + (sub ? "/" + encodeURIComponent(sub) : ""));
+/**
+ * Clic sur un lien d'onglet : navigation dans l'appli, sauf Ctrl/Cmd/Maj+clic (nouvel onglet ou fenêtre,
+ * laissé au navigateur ; le clic molette ne passe pas par ici).
+ */
+export const linkClick = (go: () => void) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  go();
+};
+
 /** Barre d'onglets du bas (téléphone). */
 export function TabBar({ tabs, cur }: { tabs: [Tab, string][]; cur: Tab }) {
   const { nav } = useApp();
   return (
     <nav className="tabbar" aria-label="Navigation principale">
       {tabs.filter(([k]) => ICONS[k]).map(([k, label]) => (
-        <button key={k} className={k === cur ? "on" : ""} aria-current={k === cur ? "page" : undefined}
-          onClick={() => { if (k === cur) { window.scrollTo({ top: 0, behavior: "smooth" }); return; } nav(k); window.scrollTo(0, 0); }}>
+        <a key={k} href={pathOf(k)} className={"nl" + (k === cur ? " on" : "")} aria-current={k === cur ? "page" : undefined}
+          onClick={linkClick(() => { if (k === cur) { window.scrollTo({ top: 0, behavior: "smooth" }); return; } nav(k); window.scrollTo(0, 0); })}>
           <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[k]}</svg>
           <span>{label}</span>
-        </button>
+        </a>
       ))}
     </nav>
   );
@@ -71,7 +83,7 @@ export function UserMenu({ extra, cur, mobileOnly = [] }: { extra: [Tab, string]
         <div className="umenu-p" role="menu">
           <div className="umenu-h"><b>{me.name}</b><small>{ROLE_LABEL[me.role]}</small></div>
           {extra.map(([k, label]) => (
-            <button key={k} role="menuitem" className={[k === cur && "on", mobileOnly.includes(k) && "um-mo"].filter(Boolean).join(" ") || undefined} onClick={act(() => { nav(k); window.scrollTo(0, 0); })}><NavIcon tab={k} />{label}</button>
+            <a key={k} href={pathOf(k)} role="menuitem" className={[k === cur && "on", mobileOnly.includes(k) && "um-mo"].filter(Boolean).join(" ") || undefined} onClick={linkClick(act(() => { nav(k); window.scrollTo(0, 0); }))}><NavIcon tab={k} />{label}</a>
           ))}
           <button role="menuitem" onClick={act(() => { void reload().then(() => toast("Données à jour.")); })}>{SYNC}Actualiser les données</button>
           <button role="menuitem" onClick={act(() => openDr("compte"))}>{ME}Mon compte</button>
