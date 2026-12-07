@@ -1,4 +1,4 @@
-/** Draft d'une game : affichage (bans et picks numérotés dans l'ordre) et saisie par le coach. */
+/** Draft d'une game : affichage (picks numérotés dans l'ordre, bans sans ordre) et saisie par le coach. */
 import { useMemo, useRef, useState } from "react";
 import { Modal } from "./Modal";
 import { useApp } from "../lib/ctx";
@@ -19,14 +19,14 @@ function Column({ side, d, us, team, opp, cur, onPick }: {
     const cls = `dr-slot${big ? " pk" : " bn"}${c ? "" : " dr-e"}${cur === i ? " cur" : ""}${onPick ? " edit" : ""}`;
     const inner = (
       <>
-        <span className="dr-n">{i + 1}</span>
+        {big && <span className="dr-n">{i + 1}</span>}
         <span className="dr-ic">{c ? <Badge c={c} /> : null}</span>
         {big && <span className="dr-c">{c || (onPick ? "Choisir…" : "—")}</span>}
       </>
     );
     return onPick
-      ? <button type="button" className={cls} onClick={() => onPick(i)} aria-label={`Étape ${i + 1} : ${ORDER[i].t === "ban" ? "ban" : "pick"} ${side === "B" ? "bleu" : "rouge"}${c ? `, ${c}` : ""}`} aria-pressed={cur === i}>{inner}</button>
-      : <div className={cls} title={c ? `${i + 1}. ${ORDER[i].t === "ban" ? "Ban" : "Pick"} : ${c}` : undefined}>{inner}</div>;
+      ? <button type="button" className={cls} onClick={() => onPick(i)} aria-label={`${big ? `Étape ${i + 1} : pick` : "Ban"} ${side === "B" ? "bleu" : "rouge"}${c ? `, ${c}` : ""}`} aria-pressed={cur === i}>{inner}</button>
+      : <div className={cls} title={c ? (big ? `${i + 1}. Pick : ${c}` : `Ban : ${c}`) : undefined}>{inner}</div>;
   };
   return (
     <div className={`dr-col ${side === "B" ? "b" : "r"}${side === us ? " us" : ""}`}>
@@ -84,10 +84,13 @@ function DraftEditor({ s, gi, team, onClose }: { s: Series; gi: number; team: st
   const place = toPlace(g, d);
   const used = new Set(d.s.filter(Boolean));
   const step = ORDER[cur];
+  // Un champion joué dans la game ne peut pas avoir été banni.
+  const inGame = useMemo(() => new Set([...g.picks, ...(g.epicks || [])].map((p) => p.champ).filter(Boolean)), [g]);
+  const noBan = (c: string) => step?.t === "ban" && inGame.has(c);
 
 
   const choose = (c: string) => {
-    if (cur < 0) return;
+    if (cur < 0 || noBan(c)) return;
     const next = { ...d, s: d.s.map((x, i) => (i === cur ? c : x)) };
     setD(next);
     setQ("");
@@ -125,12 +128,14 @@ function DraftEditor({ s, gi, team, onClose }: { s: Series; gi: number; team: st
 
         <div className="dre-step">
           {step ? (
-            <span>Étape {cur + 1} / 20 : <b className={step.side === "B" ? "b" : "r"}>{step.t === "ban" ? "Ban" : "Pick"} {step.side === "B" ? "bleu" : "rouge"} {step.n}</b> ({sideName(step.side, us, team, s.opp)})</span>
+            <span>{step.t === "ban"
+              ? <><b className={step.side === "B" ? "b" : "r"}>Ban {step.side === "B" ? "bleu" : "rouge"}</b> ({sideName(step.side, us, team, s.opp)}) · les champions joués dans la game ne peuvent pas être bannis</>
+              : <>Étape {cur + 1} / 20 : <b className={step.side === "B" ? "b" : "r"}>Pick {step.side === "B" ? "bleu" : "rouge"} {step.n}</b> ({sideName(step.side, us, team, s.opp)})</>}</span>
           ) : null}
           {d.s[cur] ? <button type="button" className="lnk" onClick={clear}>Vider cette case</button> : null}
         </div>
 
-        {(place.us.length > 0 || place.them.length > 0) && (
+        {step?.t !== "ban" && (place.us.length > 0 || place.them.length > 0) && (
           <div className="dre-place">
             <small>Champions de la game à placer</small>
             <div>
@@ -142,13 +147,13 @@ function DraftEditor({ s, gi, team, onClose }: { s: Series; gi: number; team: st
         )}
 
         <input ref={search} className="dre-q" placeholder="Rechercher un champion…" value={q} onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && list.length) { const c = list.find((x) => !used.has(x)); if (c) choose(c); } }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && list.length) { const c = list.find((x) => !used.has(x) && !noBan(x)); if (c) choose(c); } }} />
         <div className="dre-grid" role="listbox" aria-label="Champions">
           {list.map((c) => {
-            const taken = used.has(c), fl = fearless.has(c);
+            const taken = used.has(c), fl = fearless.has(c), nb = noBan(c);
             return (
-              <button type="button" key={c} role="option" aria-selected={d.s[cur] === c} className={`dre-ch${taken ? " taken" : ""}${fl ? " fl" : ""}`} disabled={taken}
-                title={taken ? `${c} : déjà dans la draft` : fl ? `${c} : déjà joué dans la série (fearless)` : c} onClick={() => choose(c)}>
+              <button type="button" key={c} role="option" aria-selected={d.s[cur] === c} className={`dre-ch${taken || nb ? " taken" : ""}${fl ? " fl" : ""}`} disabled={taken || nb}
+                title={taken ? `${c} : déjà dans la draft` : nb ? `${c} : joué dans cette game, il ne peut pas être banni` : fl ? `${c} : déjà joué dans la série (fearless)` : c} onClick={() => choose(c)}>
                 <Badge c={c} /><span>{c}</span>
               </button>
             );
