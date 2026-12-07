@@ -1385,3 +1385,6 @@ body:has(.pool-ghost) { cursor: grabbing; }
 a.nl { display: inline-flex; align-items: center; text-decoration: none; cursor: pointer; padding: 7px 13px; border-radius: 9px; color: var(--mut); font-weight: 600; white-space: nowrap; }
 .umenu-p a { text-decoration: none; cursor: pointer; }
 .tabbar a.nl { padding: 6px 2px 4px; }
+/* Popups : la croix reste visible quand on fait défiler le contenu */
+.gdm-x { position: sticky; top: 0; float: right; z-index: 6; margin: -10px -12px 4px 8px; background: var(--pn2); box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+@media (max-width: 700px) { .gdm-x { margin: -8px -6px 4px 8px; padding: 8px 12px; } }
