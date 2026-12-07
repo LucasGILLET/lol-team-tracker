@@ -29,6 +29,10 @@ function Modal({ open, onClose, title, sub, children }: { open: boolean; onClose
 export function PlayerStats({ pid }: { pid: string }) {
   const { S, nav } = useApp();
   const [modal, setModal] = useState<null | "gdm" | "gom" | "skm" | "vsm">(null);
+  // Historique : replié ou non (gardé sur l'appareil), et les 10 dernières games d'abord.
+  const [histOpen, setHistOpenS] = useState(() => localStorage.getItem("pp-hist") !== "0");
+  const setHistOpen = (o: boolean) => { setHistOpenS(o); try { localStorage.setItem("pp-hist", o ? "1" : "0"); } catch { /* stockage indisponible */ } };
+  const [histN, setHistN] = useState(10);
   const close = () => setModal(null);
   const pl = S.players.find((x) => x.id === pid)!;
   // Lien op.gg à partir du Riot ID « Nom#TAG » et de la région de l'équipe.
@@ -199,9 +203,9 @@ export function PlayerStats({ pid }: { pid: string }) {
         </div>
         <div className="pp-card"><Radar pid={pid} name={pl.name} all={R} /></div>
       </Carousel>
-      <div className="pp-card">
-        <h2>Historique</h2>
-        {R.map((x, i) => {
+      <details className="pp-card pp-hist" open={histOpen} onToggle={(e) => setHistOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary><h2>Historique</h2><span className="mut small">{plural(R.length, "game")}</span></summary>
+        {R.slice(0, histN).map((x, i) => {
           const gdv = x.e && x.p.g > 0 && x.e.g > 0 ? x.p.g - x.e.g : null, k = x.p;
           const patch = gpch(x.s, x.g);
           return (
@@ -221,7 +225,9 @@ export function PlayerStats({ pid }: { pid: string }) {
             </div>
           );
         })}
-      </div>
+        {R.length > histN && <button type="button" className="pp-more" onClick={() => setHistN(histN + 10)}>Voir plus ({R.length - histN} autres)</button>}
+        {histN > 10 && <button type="button" className="lnk pp-less" onClick={() => setHistN(10)}>Réduire</button>}
+      </details>
     </>
   );
 }
