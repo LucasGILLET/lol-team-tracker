@@ -1,6 +1,6 @@
 /**
  * Objectifs de l'équipe (page Stats) : qui prend le premier sang, le premier dragon, les larves…
- * et ce que ça change au winrate ; écart d'or moyen à 10, 15 et 20 minutes.
+ * et ce que ça change au winrate ; écart d'or moyen à 10, 15 et 25 minutes.
  */
 import { fD, nf, plural } from "../lib/format";
 import { leadAt, objectiveRows } from "../lib/objectives";

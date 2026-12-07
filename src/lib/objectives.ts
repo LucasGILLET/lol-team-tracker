@@ -53,8 +53,8 @@ export function objectiveRows(games: Game[]): ObjRow[] {
 
 export interface LeadAt { m: number; n: number; avg: number; ahead: number; wAhead: number; behind: number; wBehind: number }
 
-/** Écart d'or moyen de l'équipe à 10, 15 et 20 minutes, et le winrate selon qu'on mène ou pas à ce moment. */
-export function leadAt(games: Game[], minutes = [10, 15, 20]): LeadAt[] {
+/** Écart d'or moyen de l'équipe à 10, 15 et 25 minutes, et le winrate selon qu'on mène ou pas à ce moment. */
+export function leadAt(games: Game[], minutes = [10, 15, 25]): LeadAt[] {
   const leads = games.map((g) => ({ g, l: goldLead(g) })).filter((x) => x.l);
   return minutes.map((m) => {
     const r: LeadAt = { m, n: 0, avg: 0, ahead: 0, wAhead: 0, behind: 0, wBehind: 0 };

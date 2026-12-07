@@ -92,11 +92,7 @@ export function DraftStats() {
           <Champs m={theirBans} empty="Aucun ban connu." />
         </div>
         <div className="ds-c">
-          <h3>Nos bans</h3>
-          <Champs m={ourBans} empty="Aucun ban connu." />
-        </div>
-        <div className="ds-c">
-          <h3>Notre premier pick</h3>
+          <h3>First pick</h3>
           <Roles m={firstRole} n={fpTotal} />
           {firstChamp.size > 0 && <><small className="ds-sub">Champions</small><Champs m={firstChamp} empty="" note="wr" /></>}
         </div>

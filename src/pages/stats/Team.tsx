@@ -1,10 +1,10 @@
-/** Stats > Équipe : chiffres clés, joueurs, comparaison, objectifs, répartition, draft, adversaires, champions, bans. */
+/** Stats > Équipe : chiffres clés, joueurs, comparaison, objectifs, répartition, draft, champions, évolution du winrate. */
 import { useState } from "react";
 import { useApp } from "../../lib/ctx";
 import { kindWord, type Kind } from "../../lib/filters";
-import { byDate, nf, plural, res, spl } from "../../lib/format";
-import { ROLES, type Game, type Pick, type TeamState } from "../../lib/types";
-import { OppAvatar, PpImg } from "../../components/Champ";
+import { byDate, fd, nf, plural, res } from "../../lib/format";
+import { ROLES, type Pick, type TeamState } from "../../lib/types";
+import { PpImg } from "../../components/Champ";
 import { DonutCard } from "../../components/Donut";
 import { Figures } from "../../components/Figures";
 import { playerColors } from "../../lib/colors";
@@ -14,23 +14,17 @@ import { Carousel } from "../../components/Carousel";
 import { DraftStats } from "../../components/DraftStats";
 import { ObjectivesCard } from "../../components/Objectives";
 import { CompareCard } from "../../components/Compare";
-import { OpponentDetail } from "../../components/Opponent";
 import { css, Kp, PhaseCard, rc } from "./common";
 
 export function TeamStats({ kind }: { kind: Kind }) {
   const { S, roster, nav } = useApp();
-  const [opp, setOpp] = useState<string | null>(null);
   const games = S.scrims.flatMap((s) => s.games.map((g) => ({ ...g, opp: s.opp })));
   const gw = games.filter((g) => g.win).length;
   const sw = S.scrims.filter((s) => res(s).win).length;
   type Q = { n: number; w: number; k: number; d: number; a: number; kr: number };
   const pl: Record<string, Q> = {};
-  const op: Record<string, { s: number; sw: number; g: number; gw: number }> = {};
   S.scrims.forEach((s) => {
-    const o = (op[s.opp] ||= { s: 0, sw: 0, g: 0, gw: 0 });
-    o.s++; if (res(s).win) o.sw++;
     s.games.forEach((g) => {
-      o.g++; if (g.win) o.gw++;
       g.picks.forEach((p) => {
         const q = (pl[p.pid] ||= { n: 0, w: 0, k: 0, d: 0, a: 0, kr: 0 });
         q.n++; q.kr += (p.k + p.a) / Math.max(1, p.d); if (g.win) q.w++; q.k += p.k; q.d += p.d; q.a += p.a;
@@ -39,7 +33,6 @@ export function TeamStats({ kind }: { kind: Kind }) {
   });
   const avg = (x: Q) => (x.n ? `${(x.k / x.n).toFixed(1)}/${(x.d / x.n).toFixed(1)}/${(x.a / x.n).toFixed(1)}` : "—");
   const wrS = Math.round((100 * sw) / S.scrims.length), wrG = Math.round((100 * gw) / Math.max(1, games.length));
-  const opL = Object.entries(op).sort((a, b) => b[1].g - a[1].g || b[1].s - a[1].s);
   return (
     <>
       <div className="team-bar"><h2>Équipe</h2><MultiOpgg /></div>
@@ -71,24 +64,8 @@ export function TeamStats({ kind }: { kind: Kind }) {
       <ShareCharts />
       <PhaseCard />
       <DraftStats />
-      <div className="pp-card" style={{ marginBottom: 14 }}>
-        <h2>Adversaire</h2>
-        {opp && <OpponentDetail name={opp} onClose={() => setOpp(null)} />}
-        <div className="pp-list">
-          {opL.map(([k, o]) => {
-            const v = o.g ? Math.round((100 * o.gw) / o.g) : 0;
-            return (
-              <button type="button" className="pp-row op-row" key={k} onClick={() => setOpp(k)} aria-label={`Voir la fiche de ${k}`}>
-                <OppAvatar n={k} />
-                <div className="pp-name"><b>{k}</b><span>{plural(o.s, kind === "tournoi" ? "match" : kind === "all" ? "série" : "scrim")} · {o.sw}V–{o.s - o.sw}D · games {o.gw}V–{o.g - o.gw}D</span></div>
-                <div className="pp-wr"><b className={v >= 50 ? "g" : "r"}>{v}%</b><div className="pp-bar wrb" style={css({ "--c": rc(v) })}><i style={{ width: v + "%" }} /></div></div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
       <ChampByRole S={S} />
-      <Extra S={S} games={games} />
+      <WinrateChart S={S} />
     </>
   );
 }
@@ -152,30 +129,13 @@ function ChampByRole({ S }: { S: TeamState }) {
   );
 }
 
-function Extra({ S, games }: { S: TeamState; games: (Game & { opp: string })[] }) {
-  const cnt = (a: string[]) => {
-    const m: Record<string, number> = {};
-    a.forEach((c) => { m[c] = (m[c] || 0) + 1; });
-    return Object.entries(m).sort((x, y) => y[1] - x[1]).slice(0, 8);
-  };
-  const List = ({ a }: { a: [string, number][] }) => {
-    const mx = a.length ? a[0][1] : 1;
-    return a.length ? (
-      <div className="pp-list">
-        {a.map(([c, n]) => (
-          <div className="pp-row" key={c}>
-            <PpImg c={c} w={44} h={44} />
-            <div className="pp-name"><b>{c}</b></div>
-            <div className="pp-wr"><b>{n}×</b><div className="pp-bar" style={css({ "--c": "var(--ac)" })}><i style={{ width: (100 * n) / mx + "%" }} /></div></div>
-          </div>
-        ))}
-      </div>
-    ) : <div className="mut">Aucune donnée.</div>;
-  };
+/** Winrate cumulé game après game ; survoler (ou toucher) un point affiche la game. */
+function WinrateChart({ S }: { S: TeamState }) {
+  const [hi, setHi] = useState<number | null>(null);
   const gsS = [...S.scrims].sort(byDate).flatMap((s) => s.games.map((g) => ({ s, g })));
   const gs = gsS.map((x) => x.g);
-  let chart: JSX.Element | null = null;
-  if (gs.length > 1) {
+  if (gs.length < 2) return null;
+  {
     const W = 640, H = 170, L = 40, R = 14, T = 12, B = 22, N = gs.length;
     const yy = (r: number) => T + (1 - r) * (H - T - B), xx = (i: number) => L + (i * (W - L - R)) / (N - 1);
     let w = 0;
@@ -183,10 +143,18 @@ function Extra({ S, games }: { S: TeamState; games: (Game & { opp: string })[] }
     const last = Math.round(100 * pts[N - 1].r);
     const line = pts.map((q) => q.x.toFixed(1) + "," + q.y.toFixed(1)).join(" ");
     const area = `M${pts[0].x.toFixed(1)},${yy(0)} L${line.replace(/ /g, " L")} L${pts[N - 1].x.toFixed(1)},${yy(0)} Z`;
-    chart = (
-      <div className="pp-card" style={{ marginBottom: 14 }}>
+    const near = (e: React.PointerEvent<SVGSVGElement>) => {
+      const b = e.currentTarget.getBoundingClientRect();
+      const x = ((e.clientX - b.left) / b.width) * W;
+      setHi(Math.max(0, Math.min(N - 1, Math.round(((x - L) / (W - L - R)) * (N - 1)))));
+    };
+    const h = hi != null ? pts[hi] : null, hs = hi != null ? gsS[hi] : null;
+    return (
+      <div className="pp-card wr-ev" style={{ marginBottom: 14 }}>
         <div className="tk-ch"><h2>Évolution du winrate (cumulé)</h2><b style={{ color: rc(last) }}>{last}%</b></div>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        <div className="wr-box">
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block", touchAction: "pan-y" }}
+          onPointerMove={near} onPointerDown={near} onPointerLeave={() => setHi(null)}>
           <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4f83ff" stopOpacity=".32" /><stop offset="1" stopColor="#4f83ff" stopOpacity="0" /></linearGradient></defs>
           {([[1, "100 %"], [0.5, "50 %"], [0, "0 %"]] as const).map(([r, l]) => (
             <g key={l}>
@@ -197,17 +165,23 @@ function Extra({ S, games }: { S: TeamState; games: (Game & { opp: string })[] }
           <path d={area} fill="url(#wg)" />
           <polyline fill="none" stroke="var(--ac)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={line} />
           {N <= 40 && pts.map((q, i) => <circle key={i} cx={q.x.toFixed(1)} cy={q.y.toFixed(1)} r="3.2" fill={q.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth="1.5" />)}
+          {h && <>
+            <line x1={h.x} x2={h.x} y1={T} y2={yy(0)} stroke="var(--mut)" strokeDasharray="3 3" />
+            <circle cx={h.x} cy={h.y} r="6" fill={h.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth="2" />
+          </>}
         </svg>
-        <div className="mut" style={{ fontSize: 12, marginTop: 6 }}>Une game par point, dans l’ordre des dates. Vert : victoire, rouge : défaite.</div>
+        {h && hs && hi != null && (
+          <div className={`wr-tip${h.x > W * 0.6 ? " lft" : ""}`} style={{ left: `${(100 * h.x) / W}%`, top: `${(100 * h.y) / H}%` }} role="status">
+            <b>Game {hi + 1} · <span className={hs.g.win ? "g" : "r"}>{hs.g.win ? "Victoire" : "Défaite"}</span></b>
+            <span>vs {hs.s.opp || "?"} · {fd(hs.s.date)}</span>
+            <span>Winrate cumulé : <b>{Math.round(100 * h.r)} %</b></span>
+          </div>
+        )}
+        </div>
+        <div className="mut" style={{ fontSize: 12, marginTop: 6 }}>Une game par point, dans l’ordre des dates. Vert : victoire, rouge : défaite. Survole la courbe pour voir chaque game.</div>
         <Figures head={["Game", "Date", "Adversaire", "Résultat", "Winrate cumulé"]}
           rows={gsS.map(({ s, g }, i) => [i + 1, s.date, s.opp, g.win ? "Victoire" : "Défaite", `${Math.round(100 * pts[i].r)} %`]).reverse()} />
       </div>
     );
   }
-  return (
-    <>
-      {chart}
-      <div className="pp-card" style={{ marginBottom: 14 }}><h2>Bans adverses</h2><List a={cnt(games.flatMap((g) => spl(g.bt)))} /></div>
-    </>
-  );
 }
