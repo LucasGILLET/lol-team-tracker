@@ -41,7 +41,7 @@ const RECENT = 10;
 /** Liste des parties lue au plus (3 pages de 100). */
 const MAX_IDS = 300;
 const H = 3600;
-const TTL = { account: 7 * 24 * H, league: 6 * H, mastery: 24 * H, ids: 3 * H, match: 100 * 24 * H };
+const TTL = { account: 7 * 24 * H, league: 6 * H, mastery: 24 * H, ids: 3 * H, match: 100 * 24 * H, profile: 30 * 24 * H };
 
 /** Petit hachage stable : l'échantillon reste le même d'une préparation à l'autre (pas de parties à relire). */
 function hash(x: string): number {
@@ -246,6 +246,12 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
   if (!id) return { done: true, profile: empty(false) };
   // Avant de connaître la liste des parties : estimation (une partie = une requête).
   const need = 4 + (depth === "full" ? 150 : SAMPLE);
+  // Profil déjà calculé (refait à chaque lecture chez Riot) : une seule lecture en base au lieu de centaines.
+  const pKey = `prof:${depth}:${reg}:${riotId.toLowerCase()}`;
+  if (offline) {
+    const snap = await cacheGet<Profile>(pKey, undefined, true);
+    if (snap) return { done: true, profile: { ...snap, week: (snap.week || []).filter((g) => g.at > Date.now() - 7 * 864e5) } };
+  }
   try {
     // 1. Compte (Riot ID → identifiant permanent)
     const aKey = `acc:${accHost}:${riotId.toLowerCase()}`;
@@ -329,7 +335,7 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
     }
     const sorted = (m: Map<string, ChampStat>) => [...m.values()].sort((a, c) => c.n - a.n || c.w - a.w);
     const Q: Record<string, "solo" | "flex"> = { RANKED_SOLO_5x5: "solo", RANKED_FLEX_SR: "flex" };
-    return { done: true, profile: {
+    const profile: Profile = {
       riotId, found: true,
       ranks: league.filter((l) => Q[l.queueType]).map((l) => ({ queue: Q[l.queueType], tier: l.tier, rank: l.rank, lp: l.leaguePoints, w: l.wins, l: l.losses })),
       games: mine.length, wins: mine.filter((m) => m.x.w).length, roles,
@@ -341,7 +347,9 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
       total: ids.length, at: idsAt,
       week: mine.filter((m) => m.at > Date.now() - 7 * 864e5).map((m) => ({ at: m.at, q: m.q, c: m.x.c, r: m.x.r, w: m.x.w, k: m.x.k, d: m.x.d, a: m.x.a })),
       rankBefore: await ranksBefore(riotId),
-    } };
+    };
+    await cachePut(pKey, profile, TTL.profile);
+    return { done: true, profile };
   } catch (e) {
     if (e instanceof RetryLater) return { done: false, have: 0, need };
     throw e;

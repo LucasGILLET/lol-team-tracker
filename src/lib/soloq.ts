@@ -14,6 +14,28 @@ interface Step { profiles: Record<string, Profile>; wait: number; have: number; 
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
+// Derniers profils reçus, gardés sur l'appareil : la page d'un joueur s'affiche tout de suite, puis se met à jour.
+const LS = "soloq-cache";
+const LS_MAX = 24;
+type Store = Record<string, { t: number; p: Profile }>;
+const ckey = (id: string, region: string | undefined, depth: Depth) => `${depth}|${region || ""}|${id.trim().toLowerCase()}`;
+const readStore = (): Store => { try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch { return {}; } };
+function remember(profiles: Record<string, Profile>, region: string | undefined, depth: Depth) {
+  const st = readStore();
+  for (const [id, p] of Object.entries(profiles)) st[ckey(id, region, depth)] = { t: Date.now(), p };
+  const keep = Object.entries(st).sort((a, b) => b[1].t - a[1].t).slice(0, LS_MAX);
+  try { localStorage.setItem(LS, JSON.stringify(Object.fromEntries(keep))); } catch { /* stockage plein */ }
+}
+/** Profils gardés sur l'appareil (aucune requête) : tous ou rien. */
+export function peekProfiles(ids: string[], region: string | undefined, depth: Depth): Record<string, Profile> | null {
+  if (!ids.length) return null;
+  const st = readStore(), out: Record<string, Profile> = {};
+  for (const id of ids) { const e = st[ckey(id, region, depth)]; if (!e) return null; out[id] = e.p; }
+  return out;
+}
+// Lectures « base seulement » en cours : deux parties de la page qui demandent le même joueur partagent la requête.
+const inflight = new Map<string, Promise<{ profiles: Record<string, Profile>; complete: boolean; eta: number; pending?: boolean }>>();
+
 /** Profils déjà en base (aucune lecture chez Riot). */
 async function cached(ids: string[], region: string | undefined, depth: Depth): Promise<Record<string, Profile>> {
   const got: Record<string, Profile> = {};
@@ -39,13 +61,13 @@ export async function loadProfiles(ids: string[], opts: {
   const qs = () => `/api/riot/queue?ids=${encodeURIComponent(all.join(","))}${opts.region ? `&region=${opts.region}` : ""}`;
 
   if (opts.once && !opts.since) {
-    const got = await cached(all, opts.region, opts.depth);
-    const complete = all.every((x) => got[x]);
-    if (complete) return { profiles: got, complete, eta: 0 };
-    const { state } = await api<{ state: QState[] }>("GET", qs());
-    const pending = state.some((s) => !s.done);
-    const need = state.reduce((t, s) => t + Math.max(0, s.need - s.have), 0);
-    return { profiles: got, complete, eta: need * 1.2, pending };
+    const k = `${opts.depth}|${opts.region || ""}|${all.map(key).sort().join(",")}`;
+    let pr = inflight.get(k);
+    if (!pr) {
+      pr = onceRead(all, opts.region, opts.depth, qs).finally(() => setTimeout(() => inflight.delete(k), 2000));
+      inflight.set(k, pr);
+    }
+    return pr;
   }
 
   let { state } = await api<{ state: QState[] }>("POST", "/api/riot/queue", { players: all, region: opts.region, depth: opts.depth, since: opts.since });
@@ -64,7 +86,20 @@ export async function loadProfiles(ids: string[], opts: {
     ({ state } = await api<{ state: QState[] }>("GET", qs()));
   }
   const got = await cached(all, opts.region, opts.depth);
+  remember(got, opts.region, opts.depth);
   const errs = state.filter((s) => s.err).map((s) => s.err!);
   if (errs.length && !Object.keys(got).length) throw new Error(errs[0]);
   return { profiles: got, complete: all.every((x) => got[x]), eta };
+}
+
+/** Lecture « base seulement » ; `pending` dit si le serveur est encore en train de lire chez Riot. */
+async function onceRead(all: string[], region: string | undefined, depth: Depth, qs: () => string) {
+  const got = await cached(all, region, depth);
+  remember(got, region, depth);
+  const complete = all.every((x) => got[x]);
+  if (complete) return { profiles: got, complete, eta: 0 };
+  const { state } = await api<{ state: QState[] }>("GET", qs());
+  const pending = state.some((s) => !s.done);
+  const need = state.reduce((t, s) => t + Math.max(0, s.need - s.have), 0);
+  return { profiles: got, complete, eta: need * 1.2, pending };
 }
