@@ -1,5 +1,5 @@
 /** Stats > joueur : profil détaillé (chiffres clés, évolution, pool, phases, placement, champions, radar, historique). */
-import { PlayerIcon } from "../../components/RiotId";
+import { PlayerIcon, PlayerRank } from "../../components/RiotId";
 import { useState } from "react";
 import { useApp } from "../../lib/ctx";
 import { fd, fD, fmtOf, fT, gdc, gpch, nf, plural } from "../../lib/format";
@@ -40,6 +40,7 @@ export function PlayerStats({ pid }: { pid: string }) {
   if (!R.length) {
     return (
       <div className="pp-hero"><div className="pp-id"><h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
+          {pl.riotId && <PlayerRank ids={[pl.riotId, ...(pl.alts || [])]} region={S.region} />}
         <div className="pp-sub">Aucune game enregistrée pour ce joueur.</div></div></div>
     );
   }
@@ -126,6 +127,7 @@ export function PlayerStats({ pid }: { pid: string }) {
         <div className="pp-av"><PlayerIcon icon={pl.icon} cls="pp-img pp-pi" fallback={<PpImg c={main && main[0]} w={96} h={96} />} /></div>
         <div className="pp-id">
           <h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
+          {pl.riotId && <PlayerRank ids={[pl.riotId, ...(pl.alts || [])]} region={S.region} />}
           {opgg && <a className="pp-og" href={opgg} target="_blank" rel="noopener noreferrer" title={`Profil op.gg de ${pl.riotId}`}>op.gg ↗</a>}
           <div className="pp-sub">
             {best ? <>Meilleur champion : <b>{best}</b></> : "Aucun champion saisi"}

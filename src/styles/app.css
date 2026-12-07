@@ -1311,3 +1311,10 @@ a.rv-t:hover { text-decoration: underline; }
 .pool-upb svg, .upb svg { width: 14px; height: 14px; color: var(--ac); }
 .pool-upb:hover, .upb:hover { border-color: var(--ac); }
 .prep-up { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+/* Rang classé sur le profil */
+.pp-rank { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; height: 26px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 700; vertical-align: middle;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); color: var(--fg); }
+.pp-rank small { color: var(--mut); font-weight: 600; }
+.pp-rank.t-iron, .pp-rank.t-bronze { border-color: #a0715a; } .pp-rank.t-silver { border-color: #9aa7b5; } .pp-rank.t-gold { border-color: #d9a441; color: #f0c86a; }
+.pp-rank.t-platinum { border-color: #3fb1a8; color: #6fd6cc; } .pp-rank.t-emerald { border-color: #2fbf8a; color: #5fe0ac; } .pp-rank.t-diamond { border-color: #5b8cf0; color: #9bb8ff; }
+.pp-rank.t-master, .pp-rank.t-grandmaster, .pp-rank.t-challenger { border-color: #b46bf0; color: #d6a8ff; }

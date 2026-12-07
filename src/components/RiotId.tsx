@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { ddVer } from "../lib/dd";
+import { loadProfiles } from "../lib/soloq";
+import { mergeProfiles, rankLabel, type Rank } from "../lib/prep";
 
 export const iconUrl = (id: number) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/profileicon/${id}.png`;
 
@@ -52,6 +54,30 @@ export function RiotIdInput({ value, onChange, placeholder = "Riot ID (Nom#TAG)"
       {c.state === "busy" && <span className="rid-s mut" aria-live="polite">…</span>}
       {c.state === "ok" && <span className="rid-s ok" title={c.msg} aria-label={c.msg}>✓</span>}
       {c.state === "ko" && <span className="rid-s ko" role="alert" title={c.msg}>✗ {c.msg}</span>}
+    </span>
+  );
+}
+
+/** Rang classé actuel d'un joueur (tous ses comptes : le meilleur), lu dans les données déjà en base. */
+export function PlayerRank({ ids, region }: { ids: string[]; region?: string }) {
+  const [rk, setRk] = useState<{ solo?: Rank; flex?: Rank } | null>(null);
+  const key = ids.join("|");
+  useEffect(() => {
+    if (!ids.length) return;
+    let on = true;
+    loadProfiles(ids, { depth: "full", region, once: true })
+      .then((r) => {
+        const p = mergeProfiles(ids.map((id) => r.profiles[id]));
+        if (on && p?.found) setRk({ solo: p.ranks.find((x) => x.queue === "solo"), flex: p.ranks.find((x) => x.queue === "flex") });
+      })
+      .catch(() => undefined);
+    return () => { on = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!rk || (!rk.solo && !rk.flex)) return null;
+  const r = rk.solo || rk.flex!;
+  return (
+    <span className={`pp-rank t-${r.tier.toLowerCase()}`} title={[rk.solo && `Solo/Duo : ${rankLabel(rk.solo)} (${rk.solo.w}V ${rk.solo.l}D)`, rk.flex && `Flex : ${rankLabel(rk.flex)} (${rk.flex.w}V ${rk.flex.l}D)`].filter(Boolean).join("\n")}>
+      {rankLabel(r)}{!rk.solo && <small> Flex</small>}
     </span>
   );
 }
