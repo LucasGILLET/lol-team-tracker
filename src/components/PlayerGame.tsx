@@ -1,12 +1,12 @@
 /**
  * Détail d'un joueur sur une game : ses chiffres (KDA, or, dégâts, vision…) sur cette game,
- * comparés à sa moyenne sur ses autres games et à son vis-à-vis.
+ * comparés à ceux de son vis-à-vis sur la même game.
  */
 import { useMemo } from "react";
 import { Modal } from "./Modal";
 import { useApp } from "../lib/ctx";
-import { avgOf, fmtNum, GROUPS, METRICS, type Metric } from "../lib/gameMetrics";
-import { plRows, type PlRow } from "../lib/stats";
+import { fmtNum, GROUPS, METRICS, type Metric } from "../lib/gameMetrics";
+import type { PlRow } from "../lib/stats";
 import type { Game, Series } from "../lib/types";
 
 export function PlayerGameDetail({ s, g, gi, j, head, onClose }: {
@@ -18,16 +18,12 @@ export function PlayerGameDetail({ s, g, gi, j, head, onClose }: {
   const row: PlRow = useMemo(() => ({
     s, g, gi, p, e: (g.epicks || [])[j] || null, tk: g.picks.reduce((t, x) => t + x.k, 0), win: g.win, min: (g.dur || 0) / 60,
   }), [s, g, gi, p, j]);
-  // Ses autres games (scrims, comme la page Stats), sans celle-ci.
-  const others = useMemo(() => plRows(S, p.pid).filter((x) => x.g !== g), [S, p.pid, g]);
-
   const lines = METRICS.map((m) => {
     const v = m.f(row);
-    return v == null || !isFinite(v) ? null : { m, v, avg: avgOf(others, m), o: m.opp ? m.opp(row) : null };
-  }).filter(Boolean) as { m: Metric; v: number; avg: { v: number; n: number } | null; o: number | null | undefined }[];
-  const nAvg = others.length;
+    return v == null || !isFinite(v) ? null : { m, v, o: m.opp ? m.opp(row) : null };
+  }).filter(Boolean) as { m: Metric; v: number; o: number | null | undefined }[];
 
-  /** Écart à la moyenne, en pourcentage pour les valeurs positives, sinon en valeur absolue. */
+  /** Écart avec le vis-à-vis (égalité à 5 % près). Les écarts d'or sont déjà relatifs : comparés à zéro. */
   const delta = (m: Metric, v: number, a: number) => {
     const d = v - a;
     const better = m.low ? d < 0 : d > 0;
@@ -44,8 +40,7 @@ export function PlayerGameDetail({ s, g, gi, j, head, onClose }: {
       </div>
       {head && <div className="pgd-hd">{head}</div>}
       <p className="mut small pgd-k">
-        {nAvg ? <>Moyenne : ses {nAvg} autre{nAvg > 1 ? "s" : ""} game{nAvg > 1 ? "s" : ""} de scrim. </> : "Pas encore d’autre game pour comparer. "}
-        <i className="pgd-d up">▲</i> mieux que d’habitude · <i className="pgd-d dn">▼</i> moins bien · <i className="pgd-d eq">=</i> dans sa moyenne (à 5 % près)
+        Face à son vis-à-vis : <i className="pgd-d up">▲</i> mieux · <i className="pgd-d dn">▼</i> moins bien · <i className="pgd-d eq">=</i> à égalité (à 5 % près)
       </p>
       {!lines.length && <p className="mut">Pas de chiffres détaillés pour cette game (saisie manuelle).</p>}
       <div className="pgd-g">
@@ -56,15 +51,15 @@ export function PlayerGameDetail({ s, g, gi, j, head, onClose }: {
             <div key={gr} className="pgd-c">
               <h4>{gr}</h4>
               <table>
-                <thead><tr><th /><th>Game</th><th>Moy.</th><th title="Vis-à-vis sur cette game">Vis-à-vis</th></tr></thead>
+                <thead><tr><th /><th>Game</th><th title="Vis-à-vis sur cette game">Vis-à-vis</th></tr></thead>
                 <tbody>
-                  {L.map(({ m, v, avg, o }) => {
-                    const dl = avg ? delta(m, v, avg.v) : null;
+                  {L.map(({ m, v, o }) => {
+                    const ref = m.signed ? 0 : o != null && isFinite(o) ? o : null;
+                    const dl = ref != null ? delta(m, v, ref) : null;
                     return (
                       <tr key={m.key}>
                         <th scope="row">{m.label}</th>
-                        <td><b>{fmtNum(v, m.dec, m.signed)}{m.unit || ""}</b>{dl && <i className={`pgd-d ${dl.cls}`} title={`${dl.txt}${m.unit || ""} par rapport à sa moyenne`}>{dl.cls === "up" ? "▲" : dl.cls === "dn" ? "▼" : "="}</i>}</td>
-                        <td className="mut">{avg ? fmtNum(avg.v, m.dec ? m.dec : !m.signed && Math.abs(avg.v) < 20 ? 1 : 0, m.signed) + (m.unit || "") : "—"}</td>
+                        <td><b>{fmtNum(v, m.dec, m.signed)}{m.unit || ""}</b>{dl && <i className={`pgd-d ${dl.cls}`} title={`${dl.txt}${m.unit || ""} par rapport à son vis-à-vis`}>{dl.cls === "up" ? "▲" : dl.cls === "dn" ? "▼" : "="}</i>}</td>
                         <td className="mut">{o != null && isFinite(o) ? fmtNum(o, m.dec) + (m.unit || "") : "—"}</td>
                       </tr>
                     );
