@@ -1,6 +1,6 @@
 /**
  * Pool de champions d'un joueur (Stats > joueur) : confort, en apprentissage, à éviter,
- * avec ses résultats sur chaque champion. Le joueur gère le sien ; le coach gère celui de tous.
+ * avec ses résultats sur chaque champion. Le joueur gère le sien ; le coach gère celui de tous (glisser-déposer).
  */
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -56,46 +56,60 @@ export function PoolCard({ pid }: { pid: string }) {
     setChamp("");
   };
 
+  /** Dépose `champ` dans la catégorie `t`, avant `before` (sinon à la fin). */
+  const drop = (champ: string, t: PoolTier, before?: string) => {
+    const k = metaKey(champ);
+    const cur = pool.find((y) => metaKey(y.champ) === k);
+    if (cur && cur.tier === t && !before) return;
+    const rest = pool.filter((y) => metaKey(y.champ) !== k);
+    const item: PoolEntry = { ...(cur || {}), champ: cur?.champ || champ, tier: t };
+    const at = before ? rest.findIndex((y) => y.champ === before) : -1;
+    void save(at < 0 ? [...rest, item] : [...rest.slice(0, at), item, ...rest.slice(at)]);
+  };
+  const dnd = useDrag(edit && !busy, drop);
+  const move = (x: PoolEntry, d: number) => {
+    const i = TIERS.findIndex((t) => t.k === x.tier) + d;
+    if (i >= 0 && i < TIERS.length) drop(x.champ, TIERS[i].k);
+  };
+
   return (
     <div className="pp-card pool" style={{ marginBottom: 14 }}>
-      <h2>Pool de champions</h2>
+      <div className="pool-top">
+        <h2>Pool de champions</h2>
+        {edit && <span className="mut small">Fais glisser un champion d’une colonne à l’autre{dnd.touch ? " (appui long)" : ""}.</span>}
+      </div>
       <div className="pool-c">
         {TIERS.map((t) => {
           const l = pool.filter((x) => x.tier === t.k);
           return (
-            <div key={t.k} className={"pool-t " + t.k}>
-              <div className="pool-h"><b>{t.l}</b><span className="mut small">{t.d}</span></div>
-              {l.length ? (
-                <ul>
-                  {l.map((x) => {
-                    const o = st[x.champ];
-                    return (
-                      <li key={x.champ}>
-                        <Badge c={x.champ} />
-                        <span className="pool-n"><b>{x.champ}</b>
-                          <small className="mut">Scrims : {o ? `${o.n} game${o.n > 1 ? "s" : ""} · ${Math.round((100 * o.w) / o.n)} %` : "pas encore joué"}</small>
-                          {R && <small className="mut">SoloQ : {soloLine(soloOf.get(metaKey(x.champ)))}</small>}
-                        </span>
-                        {edit && (
-                          <span className="pool-a">
-                            <select aria-label={`Classer ${x.champ}`} value={x.tier} disabled={busy}
-                              onChange={(e) => void save(pool.map((y) => (y.champ === x.champ ? { ...y, tier: e.target.value as PoolTier } : y)))}>
-                              {TIERS.map((u) => <option key={u.k} value={u.k}>{u.l}</option>)}
-                            </select>
-                            <button type="button" className="lnk" disabled={busy} aria-label={`Retirer ${x.champ}`}
-                              onClick={() => void save(pool.filter((y) => y.champ !== x.champ))}>✕</button>
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : <p className="mut small">—</p>}
+            <div key={t.k} className={"pool-t " + t.k + (dnd.over === t.k ? " over" : "")} data-tier={t.k}>
+              <div className="pool-h"><b>{t.l}<span className="pool-cnt">{l.length}</span></b><span className="mut small">{t.d}</span></div>
+              <ul>
+                {l.map((x) => {
+                  const o = st[x.champ], q = soloOf.get(metaKey(x.champ));
+                  const label = `${x.champ} (${t.l})`;
+                  return (
+                    <li key={x.champ} data-champ={x.champ} className={"pool-tile" + (dnd.dragging === x.champ ? " gone" : "") + (edit ? " mv" : "")}
+                      tabIndex={edit ? 0 : undefined} aria-label={edit ? `${label}. Flèches gauche et droite pour changer de catégorie.` : label}
+                      onKeyDown={edit ? (e) => { if (e.key === "ArrowRight") { e.preventDefault(); move(x, 1); } else if (e.key === "ArrowLeft") { e.preventDefault(); move(x, -1); } else if (e.key === "Delete") void save(pool.filter((y) => y.champ !== x.champ)); } : undefined}
+                      {...dnd.handlers(x.champ)}>
+                      <Badge c={x.champ} />
+                      <span className="pool-n"><b>{x.champ}</b>
+                        <small><i>Scrim</i>{o ? <>{o.n} · <em className={o.w / o.n >= 0.5 ? "g" : "r"}>{Math.round((100 * o.w) / o.n)} %</em></> : <span className="mut">–</span>}</small>
+                        {R && <small><i>SoloQ</i>{q ? <>{q.n} · <em className={q.w / q.n >= 0.5 ? "g" : "r"}>{Math.round((100 * q.w) / q.n)} %</em></> : <span className="mut">–</span>}</small>}
+                      </span>
+                      {edit && <button type="button" className="pool-x" disabled={busy} aria-label={`Retirer ${x.champ}`} title="Retirer du pool"
+                        onPointerDown={(e) => e.stopPropagation()} onClick={() => void save(pool.filter((y) => y.champ !== x.champ))}>✕</button>}
+                    </li>
+                  );
+                })}
+                {!l.length && <li className="pool-empty mut small">{edit ? "Glisse un champion ici" : "—"}</li>}
+              </ul>
             </div>
           );
         })}
       </div>
-      <RealPool pl={pl} pool={pool} solo={solo} R={R} edit={edit} busy={busy}
+      <RealPool pl={pl} pool={pool} solo={solo} R={R} edit={edit} busy={busy} dnd={dnd}
         onSet={(champ, t) => void save([...pool.filter((y) => metaKey(y.champ) !== metaKey(champ)), { champ, tier: t }])} />
       {edit && (
         <form className="pool-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
@@ -106,8 +120,89 @@ export function PoolCard({ pid }: { pid: string }) {
           <button type="submit" className="pri" disabled={busy || !champ.trim()}>Ajouter</button>
         </form>
       )}
+      {dnd.ghost}
     </div>
   );
+}
+
+// ------------------------------------------------------------------ glisser-déposer
+type Drag = ReturnType<typeof useDrag>;
+interface DragSt { champ: string; x: number; y: number; id: number; touch: boolean; live: boolean; timer?: number }
+/**
+ * Glisser-déposer à la souris et au doigt (événements pointeur, pas le drag HTML qui ne marche pas au téléphone).
+ * Au doigt, il faut un appui long pour attraper la tuile : un glissement rapide fait défiler la page.
+ */
+function useDrag(on: boolean, onDrop: (champ: string, tier: PoolTier, before?: string) => void) {
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [over, setOver] = useState<PoolTier | null>(null);
+  const st = useRef<DragSt | null>(null);
+  const [touch] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches);
+  const target = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    const col = el?.closest<HTMLElement>("[data-tier]");
+    const tile = el?.closest<HTMLElement>("[data-champ]");
+    return { tier: (col?.dataset.tier as PoolTier | undefined) || null, before: col && tile && col.contains(tile) ? tile.dataset.champ : undefined };
+  };
+  const drop = useRef(onDrop);
+  drop.current = onDrop;
+  // Une fois le pointeur posé sur une tuile, on le suit sur toute la page (même s'il en sort vite).
+  const move = (e: PointerEvent) => {
+    const s = st.current;
+    if (!s || s.id !== e.pointerId) return;
+    if (!s.live) {
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) <= 6) return;
+      if (s.touch) { end(); return; } // glissement rapide au doigt : on laisse défiler la page
+      start(s);
+    }
+    setPos({ x: e.clientX, y: e.clientY });
+    setOver(target(e.clientX, e.clientY).tier);
+  };
+  const up = (e: PointerEvent) => {
+    const s = st.current;
+    if (!s || s.id !== e.pointerId) return;
+    if (s.live) {
+      const t = target(e.clientX, e.clientY);
+      if (t.tier) drop.current(s.champ, t.tier, t.before === s.champ ? undefined : t.before);
+    }
+    end();
+  };
+  // Pendant un glissement au doigt, la page ne doit pas défiler.
+  const block = (e: TouchEvent) => { if (st.current?.live) e.preventDefault(); };
+  const end = () => {
+    const s = st.current;
+    if (s?.timer) clearTimeout(s.timer);
+    st.current = null;
+    setDragging(null); setPos(null); setOver(null);
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", end);
+    window.removeEventListener("touchmove", block);
+  };
+  const start = (s: DragSt) => {
+    s.live = true;
+    setDragging(s.champ); setPos({ x: s.x, y: s.y });
+    if (s.touch) navigator.vibrate?.(15);
+  };
+  useEffect(() => () => end(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const handlers = (champ: string) => !on ? {} : {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0 || st.current) return;
+      const s: DragSt = { champ, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType !== "mouse", live: false };
+      st.current = s;
+      if (s.touch) e.currentTarget.releasePointerCapture?.(e.pointerId); // le doigt est « capturé » par défaut sur la tuile
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", end);
+      if (s.touch) {
+        window.addEventListener("touchmove", block, { passive: false });
+        s.timer = window.setTimeout(() => { if (st.current === s) start(s); }, 280);
+      }
+    },
+    onContextMenu: (e: React.MouseEvent) => { if (st.current) e.preventDefault(); },
+  };
+  const ghost = dragging && pos ? <div className="pool-ghost" style={{ left: pos.x, top: pos.y }}><Badge c={dragging} /><b>{dragging}</b></div> : null;
+  return { dragging, over, ghost, handlers, touch };
 }
 
 // ------------------------------------------------------------------ pool réel (soloQ)
@@ -161,9 +256,9 @@ const SYNC_IC = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.
 
 const TIER_L: Record<PoolTier, string> = { confort: "confort", apprentissage: "en apprentissage", eviter: "à éviter" };
 
-function RealPool({ pl, pool, solo, R, edit, busy, onSet }: {
+function RealPool({ pl, pool, solo, R, edit, busy, dnd, onSet }: {
   pl: { name: string; role: string; riotId: string }; pool: PoolEntry[]; solo: Solo; R: ReturnType<typeof atRole> | null;
-  edit: boolean; busy: boolean; onSet: (champ: string, t: PoolTier) => void;
+  edit: boolean; busy: boolean; dnd: Drag; onSet: (champ: string, t: PoolTier) => void;
 }) {
   if (!pl.riotId || solo.state === "off") return null;
   const head = <h3 className="pool-rh">Pool réel en soloQ <span className="mut small">· 3 derniers mois, au poste {pl.role}</span></h3>;
@@ -222,7 +317,7 @@ function RealPool({ pl, pool, solo, R, edit, busy, onSet }: {
           {rows.slice(0, 24).map((r) => {
             const label = `${r.name} : ${soloLine(r.c)}${r.tier ? ` · ${TIER_L[r.tier]} dans le pool` : " · pas dans le pool"}`;
             return (
-              <li key={r.c.c} className={r.tier ? "t-" + r.tier : ""} title={label} aria-label={label}>
+              <li key={r.c.c} className={(r.tier ? "t-" + r.tier : "") + (edit ? " mv" : "")} title={label} aria-label={label} {...dnd.handlers(r.name)}>
                 <Badge c={r.name} />
                 <small>{r.c.n}<i> · {Math.round(r.wr * 100)}%</i></small>
               </li>
@@ -242,7 +337,7 @@ function RealPool({ pl, pool, solo, R, edit, busy, onSet }: {
           ))}
         </ul>
       )}
-      <p className="mut small pool-lg">Contour : <span className="pool-k confort" /> confort · <span className="pool-k apprentissage" /> apprentissage · <span className="pool-k eviter" /> à éviter · sans contour : pas dans le pool.</p>
+      <p className="mut small pool-lg">Contour : <span className="pool-k confort" /> confort · <span className="pool-k apprentissage" /> apprentissage · <span className="pool-k eviter" /> à éviter · sans contour : pas dans le pool.{edit ? " Glisse un champion dans une colonne du pool pour l’y ajouter." : ""}</p>
     </div>
   );
 }
