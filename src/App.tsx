@@ -185,8 +185,8 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
   if (loadErr) return <div className="auth"><div className="auth-card"><h1>Erreur</h1><p className="err">{loadErr}</p><button onClick={() => void reload()}>Réessayer</button></div></div>;
   if (!S || !ctx) return <Loader label="Chargement des données" />;
 
-  const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"], ["prep", "Prépa"]];
-  if (can("coach")) TABS.push(["import", "Importer"]);
+  const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
+  if (can("coach")) TABS.push(["prep", "Prépa"], ["import", "Importer"]);
   if (can("admin")) TABS.push(["admin", "Admin"]);
   const cur: Tab = TABS.some(([k]) => k === tab) ? tab : "home";
 

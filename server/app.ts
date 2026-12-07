@@ -376,7 +376,7 @@ route("GET", "/api/riot/queue", "player", async ({ req }) => {
 });
 
 // Méta pro (picks et bans des games pro récentes), gardée 12 h.
-route("GET", "/api/prep/meta", "player", async ({ req, me }) => {
+route("GET", "/api/prep/meta", "coach", async ({ req, me }) => {
   // ?fresh=1 : relire Leaguepedia tout de suite (coach et admin).
   const fresh = new URL(req.url).searchParams.get("fresh") === "1" && me.role !== "player";
   try { return json(await proMeta(fresh)); }

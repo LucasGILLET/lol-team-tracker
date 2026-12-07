@@ -9,9 +9,7 @@ import { PpImg } from "../../components/Champ";
 import { RoleIcon, UiIcon } from "../../components/icons";
 import { Modal as Popup } from "../../components/Modal";
 import { Carousel } from "../../components/Carousel";
-import { TrendCard } from "../../components/Trend";
 import { PoolCard } from "../../components/Pool";
-import { PlacementCard } from "../../components/Placement";
 import { css, PhaseCard, rc, WrBar } from "./common";
 
 // ------------------------------------------------------------------ profil joueur
@@ -184,10 +182,8 @@ export function PlayerStats({ pid }: { pid: string }) {
         {big("Wards posées", "#2dd4bf", "eye", wpA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
       </Modal>
-      <TrendCard rows={R} />
-      <PoolCard pid={pid} />
       <PhaseCard only={pid} />
-      <PlacementCard pid={pid} />
+      <PoolCard pid={pid} />
       <Carousel className="pp-two" label="Champions et profil">
         <div className="pp-card">
           <h2>Champions joués</h2>

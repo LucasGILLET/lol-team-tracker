@@ -14,6 +14,7 @@ import {
   type MetaIndex, type Priority, type Profile, type ProMeta,
 } from "../lib/prep";
 import { Badge } from "../components/Champ";
+import { PrepPlayers } from "./prep/Players";
 import { RoleIcon } from "../components/icons";
 import type { Player } from "../lib/types";
 
@@ -29,7 +30,7 @@ const loadLast = (): Saved | null => { try { return JSON.parse(localStorage.getI
 
 export function Prep({ sub }: { sub?: string }) {
   useDD();
-  const { S, roster, toast, can } = useApp();
+  const { S, roster, toast, can, nav } = useApp();
   const plan = S.planned.find((p) => p.id === sub);
   const last = useMemo(loadLast, []);
   const fromLast = !plan && last;
@@ -98,8 +99,17 @@ export function Prep({ sub }: { sub?: string }) {
     }
   };
 
+  const tabs = (
+    <div className="seg prep-tabs" role="tablist" aria-label="Prépa">
+      <button type="button" role="tab" aria-selected={sub !== "joueurs"} className={sub !== "joueurs" ? "on" : ""} onClick={() => nav("prep")}>Préparer un scrim</button>
+      <button type="button" role="tab" aria-selected={sub === "joueurs"} className={sub === "joueurs" ? "on" : ""} onClick={() => nav("prep", "joueurs")}>Nos joueurs</button>
+    </div>
+  );
+  if (sub === "joueurs") return <div className="prep">{tabs}<PrepPlayers /></div>;
+
   return (
     <div className="prep">
+      {tabs}
       <section className="card">
         <h2>Préparer un scrim</h2>
         <p className="mut prep-i">Colle le lien multi op.gg de l'équipe adverse (ou leurs Riot ID, un par ligne). Les parties solo/duo des 3 derniers mois de chaque joueur sont lues chez Riot. Une fois lues, elles sont gardées : les préparations suivantes ne prennent que quelques secondes.</p>
@@ -201,7 +211,6 @@ function Result({ data, roster, meta, busy, onUpdate, onRoles }: {
   const rows = ROLE_LIST.map((r) => ({ r, a: us.find((x) => x.role === r), b: them.find((x) => x.role === r) }));
   const extra = [...us.filter((x) => !ROLE_LIST.includes(x.role)), ...them.filter((x) => !ROLE_LIST.includes(x.role))];
   const bans = suggestBans(them.filter((x) => ROLE_LIST.includes(x.role)));
-  const threats = suggestBans(us.filter((x) => ROLE_LIST.includes(x.role)), 4);
   const comfortOf = (x: Side) => (x.player?.pool || []).filter((e) => e.tier === "confort").map((e) => e.champ);
   const fight = contested(
     us.filter((x) => ROLE_LIST.includes(x.role)).map((x) => ({ name: x.player?.name || x.name, prio: x.prio, comfort: comfortOf(x) })),
@@ -246,14 +255,6 @@ function Result({ data, roster, meta, busy, onUpdate, onRoles }: {
                   <span className={`prep-adv${f.advice === "À bannir" ? " a-ban" : f.advice === "À prendre en premier" ? " a-fp" : ""}`}>{f.advice}</span>
                 </li>
               ))}
-            </ul>
-          </>
-        )}
-        {threats.length > 0 && (
-          <>
-            <h3 className="prep-h3">Ce qu'ils risquent de nous bannir</h3>
-            <ul className="prep-bans sm">
-              {threats.map((b) => <li key={b.c}><Badge c={champById(b.c)} /><div><b>{champById(b.c)}</b><small className="mut">{b.who}</small></div></li>)}
             </ul>
           </>
         )}
