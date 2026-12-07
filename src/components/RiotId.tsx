@@ -5,8 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { ddVer } from "../lib/dd";
-import { loadProfiles } from "../lib/soloq";
-import { mergeProfiles, rankLabel, type Rank } from "../lib/prep";
+import { rankLabel, type Profile } from "../lib/prep";
 
 export const iconUrl = (id: number) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/profileicon/${id}.png`;
 
@@ -59,20 +58,9 @@ export function RiotIdInput({ value, onChange, placeholder = "Riot ID (Nom#TAG)"
 }
 
 /** Rang classé actuel d'un joueur (tous ses comptes : le meilleur), lu dans les données déjà en base. */
-export function PlayerRank({ ids, region }: { ids: string[]; region?: string }) {
-  const [rk, setRk] = useState<{ solo?: Rank; flex?: Rank } | null>(null);
-  const key = ids.join("|");
-  useEffect(() => {
-    if (!ids.length) return;
-    let on = true;
-    loadProfiles(ids, { depth: "full", region, once: true })
-      .then((r) => {
-        const p = mergeProfiles(ids.map((id) => r.profiles[id]));
-        if (on && p?.found) setRk({ solo: p.ranks.find((x) => x.queue === "solo"), flex: p.ranks.find((x) => x.queue === "flex") });
-      })
-      .catch(() => undefined);
-    return () => { on = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+/** Rang classé actuel (solo/duo, sinon flex) d'après le profil soloQ du joueur (tous ses comptes). */
+export function PlayerRank({ profile }: { profile?: Profile }) {
+  const rk = profile?.found ? { solo: profile.ranks.find((x) => x.queue === "solo"), flex: profile.ranks.find((x) => x.queue === "flex") } : null;
   if (!rk || (!rk.solo && !rk.flex)) return null;
   const r = rk.solo || rk.flex!;
   return (

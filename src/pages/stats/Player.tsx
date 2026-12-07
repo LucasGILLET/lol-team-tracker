@@ -9,7 +9,7 @@ import { PpImg } from "../../components/Champ";
 import { RoleIcon, UiIcon } from "../../components/icons";
 import { Modal as Popup } from "../../components/Modal";
 import { Carousel } from "../../components/Carousel";
-import { PoolCard } from "../../components/Pool";
+import { PoolCard, SYNC_IC, useSoloQ, type Solo } from "../../components/Pool";
 import { css, PhaseCard, rc, WrBar } from "./common";
 
 // ------------------------------------------------------------------ profil joueur
@@ -27,7 +27,10 @@ function Modal({ open, onClose, title, sub, children }: { open: boolean; onClose
 }
 
 export function PlayerStats({ pid }: { pid: string }) {
-  const { S, nav } = useApp();
+  const { S, nav, reload } = useApp();
+  const pl0 = S.players.find((x) => x.id === pid);
+  // Une seule lecture soloQ pour toute la page : rang, pool réel et bouton « Mettre à jour ».
+  const solo = useSoloQ(pl0?.riotId ? [pl0.riotId, ...(pl0.alts || [])] : [], S.region, () => void reload());
   const [modal, setModal] = useState<null | "gdm" | "gom" | "skm" | "vsm">(null);
   // Historique : replié ou non (gardé sur l'appareil), et les 10 dernières games d'abord.
   const [histOpen, setHistOpenS] = useState(() => localStorage.getItem("pp-hist") !== "0");
@@ -42,8 +45,9 @@ export function PlayerStats({ pid }: { pid: string }) {
   if (!R.length) {
     return (
       <div className="pp-hero"><div className="pp-id"><h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
-          {pl.riotId && <PlayerRank ids={[pl.riotId, ...(pl.alts || [])]} region={S.region} />}
-        <div className="pp-sub">Aucune game enregistrée pour ce joueur.</div></div></div>
+          {pl.riotId && <PlayerRank profile={solo.profile} />}
+        <div className="pp-sub">Aucune game enregistrée pour ce joueur.</div></div>
+        {pl.riotId && <UpdateBtn solo={solo} />}</div>
     );
   }
   const sum = (a: PlRow[], f: (x: PlRow) => number) => a.reduce((t, x) => t + f(x), 0);
@@ -129,13 +133,14 @@ export function PlayerStats({ pid }: { pid: string }) {
         <div className="pp-av"><PlayerIcon icon={pl.icon} cls="pp-img pp-pi" fallback={<PpImg c={main && main[0]} w={96} h={96} />} /></div>
         <div className="pp-id">
           <h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
-          {pl.riotId && <PlayerRank ids={[pl.riotId, ...(pl.alts || [])]} region={S.region} />}
+          {pl.riotId && <PlayerRank profile={solo.profile} />}
           {opgg && <a className="pp-og" href={opgg} target="_blank" rel="noopener noreferrer" title={`Profil op.gg de ${pl.riotId}`}>op.gg ↗</a>}
           <div className="pp-sub">
             {best ? <>Meilleur champion : <b>{best}</b></> : "Aucun champion saisi"}
           </div>
           <div className="pp-form" title="Forme récente (de la plus ancienne à la plus récente)">{form.map((x, i) => <i key={i} className={x.win ? "w" : ""} />)}</div>
         </div>
+        {pl.riotId && <UpdateBtn solo={solo} />}
         <div className="pp-rec">
           <div className="pp-ring">
             <svg width="96" height="96" viewBox="0 0 96 96">
@@ -187,7 +192,7 @@ export function PlayerStats({ pid }: { pid: string }) {
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
       </Modal>
       <PhaseCard only={pid} />
-      <PoolCard pid={pid} />
+      <PoolCard pid={pid} solo={pl.riotId ? solo : undefined} />
       <Carousel className="pp-two" label="Champions et profil">
         <div className="pp-card">
           <h2>Champions joués</h2>
@@ -229,6 +234,24 @@ export function PlayerStats({ pid }: { pid: string }) {
         {histN > 10 && <button type="button" className="lnk pp-less" onClick={() => setHistN(10)}>Réduire</button>}
       </details>
     </>
+  );
+}
+
+/** « Mettre à jour » (comme sur op.gg) : relit chez Riot ses dernières parties, son rang et son icône. */
+function UpdateBtn({ solo }: { solo: Solo }) {
+  const busy = solo.state === "loading" && solo.updating;
+  const at = solo.profile?.at;
+  const ago = at ? Math.floor((Date.now() - at) / 60000) : null;
+  const when = ago == null ? "" : ago < 1 ? "à l'instant" : ago < 60 ? `il y a ${ago} min` : ago < 1440 ? `il y a ${Math.floor(ago / 60)} h` : `il y a ${Math.floor(ago / 1440)} j`;
+  if (solo.state === "off") return null;
+  return (
+    <div className="pp-upd">
+      <button type="button" className={"pri pp-updb" + (busy ? " on" : "")} disabled={busy} onClick={solo.update}
+        title="Relire chez Riot ses dernières parties, son rang et son icône (continue même si tu fermes l’appli)">
+        {SYNC_IC}{busy ? "Mise à jour…" : "Mettre à jour"}
+      </button>
+      {when && <small>Lu chez Riot {when}</small>}
+    </div>
   );
 }
 

@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import { useApp } from "../lib/ctx";
 import { canonChamp, champById } from "../lib/dd";
 import { atRole, mergeProfiles, metaKey, type ChampStat, type Profile } from "../lib/prep";
-import { loadProfiles, type Progress } from "../lib/soloq";
+import { loadProfiles, peekProfiles, type Progress } from "../lib/soloq";
 import { ApiError } from "../lib/api";
 import { plRows } from "../lib/stats";
 import type { PoolEntry, PoolTier } from "../lib/types";
@@ -20,7 +20,7 @@ const TIERS: { k: PoolTier; l: string; d: string }[] = [
   { k: "eviter", l: "À éviter", d: "Pas en ce moment" },
 ];
 
-export function PoolCard({ pid }: { pid: string }) {
+export function PoolCard({ pid, solo: shared }: { pid: string; solo?: Solo }) {
   const { S, me, can, patchState, toast, reload } = useApp();
   const pl = S.players.find((p) => p.id === pid);
   const pool = pl?.pool || [];
@@ -29,7 +29,9 @@ export function PoolCard({ pid }: { pid: string }) {
   const [tier, setTier] = useState<PoolTier>("confort");
   const [busy, setBusy] = useState(false);
   // Après une mise à jour, l'icône d'invocateur a pu changer : les données de l'équipe sont relues.
-  const solo = useSoloQ(pl?.riotId ? [pl.riotId, ...(pl.alts || [])] : [], S.region, () => void reload());
+  // La page du joueur partage sa lecture soloQ (rang, bouton « Mettre à jour » du haut) ; sinon on lit ici.
+  const own = useSoloQ(shared || !pl?.riotId ? [] : [pl.riotId, ...(pl.alts || [])], S.region, () => void reload());
+  const solo = shared || own;
   if (!pl || (!pool.length && !edit)) return null;
   // SoloQ du joueur à son poste (tous ses comptes), par champion.
   const R = solo.profile ? atRole(solo.profile, pl.role) : null;
@@ -219,40 +221,48 @@ const since = (t: number) => {
 };
 const soloLine = (c?: ChampStat) => c ? `${c.n} game${c.n > 1 ? "s" : ""} · ${Math.round((100 * c.w) / c.n)} %${c.last ? ` · ${ago(c.last)}` : ""}` : "pas joué en 3 mois";
 
-interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; run: () => void; stop: () => void; update: () => void }
+export interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; updating?: boolean; run: () => void; stop: () => void; update: () => void }
 
 /**
  * Profil soloQ d'un joueur (tous ses comptes). Une première étape est faite tout de suite :
  * si tout est déjà gardé en base, c'est immédiat ; sinon la suite se lance à la demande (elle peut prendre des minutes).
  */
-function useSoloQ(ids: string[], region?: string, onUpdated?: () => void): Solo {
-  const [st, setSt] = useState<Omit<Solo, "run" | "stop" | "update">>({ state: "idle" });
+export function useSoloQ(ids: string[], region?: string, onUpdated?: () => void): Solo {
+  // Dernier profil gardé sur l'appareil : affiché tout de suite, puis remplacé par celui du serveur.
+  const peek = () => {
+    const p = peekProfiles(ids, region, "full");
+    const profile = p ? mergeProfiles(ids.map((id) => p[id])) : undefined;
+    return profile ? { state: "done" as const, profile } : { state: "idle" as const };
+  };
+  const [st, setSt] = useState<Omit<Solo, "run" | "stop" | "update">>(peek);
   const stopped = useRef(false);
   const key = ids.join("|");
   const go = async (once: boolean, since?: number) => {
     stopped.current = false;
-    setSt((x) => ({ ...x, state: "loading", prog: undefined }));
+    // Simple vérification en base alors qu'un profil est déjà affiché : pas d'état « chargement ».
+    setSt((x) => (once && x.profile ? x : { ...x, state: "loading", prog: undefined, updating: !!since }));
     try {
       const r = await loadProfiles(ids, { depth: "full", region, once, since, stop: () => stopped.current, onProgress: (prog) => setSt((x) => ({ ...x, prog })) });
       if (stopped.current) return;
       const profile = mergeProfiles(ids.map((id) => r.profiles[id]));
-      setSt({ state: r.complete ? "done" : "partial", profile: r.complete ? profile : undefined, eta: r.eta });
+      setSt((x) => ({ state: r.complete ? "done" : x.profile && once ? x.state : "partial", profile: r.complete ? profile : once ? x.profile : undefined, eta: r.eta }));
       // Le serveur est déjà en train de lire ses parties (demandé plus tôt) : on suit l'avancement.
       if (once && r.pending) void go(false);
       if (since && r.complete) onUpdated?.();
     } catch (e) {
-      setSt(e instanceof ApiError && e.status === 503 ? { state: "off" } : { state: "err", msg: (e as Error).message });
+      setSt((x) => (e instanceof ApiError && e.status === 503 ? { state: "off" } : once && x.profile ? x : { state: "err", msg: (e as Error).message, profile: x.profile }));
     }
   };
   useEffect(() => {
     if (!ids.length) return;
+    setSt(peek());
     void go(true);
     return () => { stopped.current = true; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return { ...st, run: () => void go(false), update: () => void go(false, Date.now()), stop: () => { stopped.current = true; setSt((x) => ({ ...x, state: "partial" })); } };
 }
 
-const SYNC_IC = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5M17.8 3.5v3.7h-3.7M6.2 20.5v-3.7h3.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+export const SYNC_IC = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5M17.8 3.5v3.7h-3.7M6.2 20.5v-3.7h3.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 const TIER_L: Record<PoolTier, string> = { confort: "confort", apprentissage: "en apprentissage", eviter: "à éviter" };
 
