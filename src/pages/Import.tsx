@@ -220,6 +220,7 @@ export function ImportPage() {
       });
       epicks.push(e ? {
         pid, champ: champ(e), k: e.kills, d: e.deaths, a: e.assists, cs: e.cs || 0, g: e.goldEarned || 0, vs: e.visionScore ?? null, cw: e.controlWards ?? null,
+        dmg: e.damage ?? null, wp: e.wardsPlaced ?? null, wk: e.wardsKilled ?? null, sk: e.soloKills ?? null, sd: e.soloDeaths ?? null,
         items: (e.finalItems || []).map((i) => i.itemId).slice(0, 8), ...spellsQuest(e), ...posOf(e),
         ...(e.goldFrames?.length ? { gf: e.goldFrames.slice(0, 150) } : {}), ...liveSkin(g, e),
       }
@@ -312,7 +313,8 @@ export function ImportPage() {
         const epicks = (g.epicks || []).map((pk) => {
           const sp = find(pk.champ, us === 100 ? 200 : 100);
           if (!sp) return pk;
-          const r = fill(pk, { vs: sp.visionScore, cw: sp.controlWards }, ["vs", "cw"]);
+          // Vis-à-vis : tout sauf les écarts d'or (déjà relatifs à nous).
+          const r = fill(pk, fromSum(sp), ["vs", "cw", "dmg", "wp", "wk", "sk", "sd"]);
           filled += r.n; if (r.n) changed = true;
           return withItems(r.out, sp);
         });
