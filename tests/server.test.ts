@@ -233,6 +233,35 @@ describe("préparation (API Riot)", () => {
       expect(p.rankBefore[0]).toMatchObject({ queue: "solo", tier: "GOLD", lp: 50 });
     } finally { vi.stubGlobal("fetch", real); }
   });
+  it("« Mettre à jour » relit chez Riot même si l'horloge de l'appareil est en avance", async () => {
+    process.env.RIOT_API_KEY = "test";
+    const real = globalThis.fetch;
+    let league = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname.includes("/accounts/by-riot-id/")) return ok({ puuid: "PUH" });
+      if (u.pathname.includes("/league/v4/")) { league++; return ok([]); }
+      if (u.pathname.includes("/champion-mastery/")) return ok([]);
+      if (u.pathname.endsWith("/ids")) return ok(["EUW1_7101"]);
+      if (u.pathname.includes("/summoner/")) return ok({ profileIconId: 1, summonerLevel: 1 });
+      return ok({ info: { gameCreation: Date.now(), queueId: 420, participants: [{ puuid: "PUH", championName: "Nami", teamPosition: "UTILITY", win: true, kills: 1, deaths: 1, assists: 9 }] } });
+    });
+    try {
+      const { runWorker } = await import("../server/worker");
+      await call("POST", "/api/riot/queue", { players: ["Horloge#EUW"] });
+      await runWorker(Date.now() + 20000);
+      const at1 = (await call("POST", "/api/prep/step", { players: ["Horloge#EUW"], cached: true, depth: "full" })).data.profiles["Horloge#EUW"].at;
+      expect(league).toBe(1);
+      await new Promise((ok) => setTimeout(ok, 20));
+      // Téléphone en avance de 2 minutes : la mise à jour doit quand même avoir lieu.
+      await call("POST", "/api/riot/queue", { players: ["Horloge#EUW"], since: Date.now() + 120000 });
+      await runWorker(Date.now() + 20000);
+      expect(league).toBe(2);
+      const at2 = (await call("POST", "/api/prep/step", { players: ["Horloge#EUW"], cached: true, depth: "full" })).data.profiles["Horloge#EUW"].at;
+      expect(at2).toBeGreaterThan(at1);
+    } finally { vi.stubGlobal("fetch", real); }
+  });
   it("fait passer les demandes de l'appli avant la mise à jour quotidienne, sans renvoyer un compte au bout", async () => {
     process.env.RIOT_API_KEY = "test";
     const { enqueue } = await import("../server/worker");

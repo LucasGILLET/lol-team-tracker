@@ -263,6 +263,12 @@ export function useSoloQ(ids: string[], region?: string, onUpdated?: () => void)
   return { ...st, run: () => void go(false), update: () => void go(false, Date.now()), stop: () => { stopped.current = true; setSt((x) => ({ ...x, state: "partial" })); } };
 }
 
+/** Rafraîchit l'affichage régulièrement (« lu il y a 3 min » qui avance tout seul). */
+export function useTick(ms = 30000) {
+  const [, set] = useState(0);
+  useEffect(() => { const t = setInterval(() => set((x) => x + 1), ms); return () => clearInterval(t); }, [ms]);
+}
+
 export const SYNC_IC = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5M17.8 3.5v3.7h-3.7M6.2 20.5v-3.7h3.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 const TIER_L: Record<PoolTier, string> = { confort: "confort", apprentissage: "en apprentissage", eviter: "à éviter" };
@@ -271,6 +277,7 @@ function RealPool({ pl, pool, solo, R, edit, busy, dnd, onSet }: {
   pl: { name: string; role: string; riotId: string }; pool: PoolEntry[]; solo: Solo; R: ReturnType<typeof atRole> | null;
   edit: boolean; busy: boolean; dnd: Drag; onSet: (champ: string, t: PoolTier) => void;
 }) {
+  useTick();
   if (!pl.riotId || solo.state === "off") return null;
   const head = <h3 className="pool-rh">Pool réel en soloQ <span className="mut small">· 3 derniers mois, au poste {pl.role}</span></h3>;
   if (solo.state === "idle" || (solo.state === "loading" && !solo.prog)) return <div className="pool-r">{head}<p className="mut small">Lecture des parties…</p></div>;

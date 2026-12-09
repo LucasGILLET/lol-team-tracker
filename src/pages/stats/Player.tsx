@@ -9,7 +9,7 @@ import { PpImg } from "../../components/Champ";
 import { RoleIcon, UiIcon } from "../../components/icons";
 import { Modal as Popup } from "../../components/Modal";
 import { Carousel } from "../../components/Carousel";
-import { PoolCard, SYNC_IC, useSoloQ, type Solo } from "../../components/Pool";
+import { PoolCard, SYNC_IC, useSoloQ, useTick, type Solo } from "../../components/Pool";
 import { progText } from "../../lib/soloq";
 import { css, PhaseCard, rc, WrBar } from "./common";
 
@@ -240,6 +240,7 @@ export function PlayerStats({ pid }: { pid: string }) {
 
 /** « Mettre à jour » (comme sur op.gg) : relit chez Riot ses dernières parties, son rang et son icône. */
 function UpdateBtn({ solo }: { solo: Solo }) {
+  useTick();
   const busy = solo.state === "loading" && solo.updating;
   const at = solo.profile?.at;
   const ago = at ? Math.floor((Date.now() - at) / 60000) : null;

@@ -329,19 +329,26 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
   let have = 0, need = 0;
   try {
     for (const id of [...new Set(c.players)]) {
-      const since = c.since && c.since <= Date.now() ? c.since : undefined;
+      const since = updateSince(c.since);
       const r = await playerStep(id, region, b, c.depth || "fast", since);
       if (r.done) profiles[id] = r.profile;
       else { have += r.have; need += r.need; }
     }
     // Mise à jour demandée : l'icône des joueurs de l'équipe concernés est relue aussi.
-    if (c.since && b.ok) await refreshIcons(region, Object.keys(profiles), c.since);
+    if (c.since && b.ok) await refreshIcons(region, Object.keys(profiles), updateSince(c.since));
   } catch (e) {
     if (e instanceof RiotError) throw new HttpError(e.status, e.message);
     throw e;
   }
   return json({ profiles, wait: b.wait, have, need });
 });
+
+/**
+ * « Mettre à jour » : relire ce qui a été lu avant ce moment. L'heure envoyée par l'appareil peut être en avance
+ * sur celle du serveur (horloge du téléphone) : avant, la demande était alors ignorée et rien n'était relu.
+ * On prend la plus ancienne des deux heures.
+ */
+const updateSince = (t?: number) => (t ? Math.min(t, Date.now()) : undefined);
 
 // --- lectures Riot en arrière-plan : demandées ici, faites par le serveur même l'appli fermée
 const RegionZ = z.enum(["euw", "eune", "na", "kr", "br", "lan", "las", "oce", "tr", "ru", "jp", "me", "sg", "tw", "vn"]);
@@ -357,7 +364,7 @@ route("POST", "/api/riot/queue", "player", async ({ req }) => {
   }));
   if (!process.env.RIOT_API_KEY) throw new HttpError(503, "Clé Riot absente : ajoute RIOT_API_KEY dans les réglages du serveur.");
   const region = c.region || await teamRegion();
-  const since = c.since && c.since <= Date.now() ? c.since : undefined;
+  const since = updateSince(c.since);
   await enqueue(c.players, region, c.depth, since);
   // Mise à jour demandée : l'icône des joueurs de l'équipe concernés est relue tout de suite.
   if (since) await refreshIcons(region, c.players, since);
