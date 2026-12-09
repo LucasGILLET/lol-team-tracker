@@ -236,6 +236,11 @@ export function splitRiotId(id: string): [string, string] | null {
  * Avance le profil d'un joueur. Renvoie le profil s'il est complet, sinon l'avancement (et l'attente demandée par Riot).
  */
 /** `since` (ms) : relit chez Riot le classement, la maîtrise et la liste des parties lus avant cette date. */
+interface LeagueEntry { queueType: string; tier: string; rank: string; leaguePoints: number; wins: number; losses: number }
+const QUEUE_OF: Record<string, "solo" | "flex"> = { RANKED_SOLO_5x5: "solo", RANKED_FLEX_SR: "flex" };
+const ranksOf = (league: LeagueEntry[]) => league.filter((l) => QUEUE_OF[l.queueType])
+  .map((l) => ({ queue: QUEUE_OF[l.queueType], tier: l.tier, rank: l.rank, lp: l.leaguePoints, w: l.wins, l: l.losses }));
+
 export async function playerStep(riotId: string, region: string, b: Budget, depth: Depth = "fast", since?: number):
   Promise<{ done: true; profile: Profile } | { done: false; have: number; need: number }> {
   const plat = PLATFORM[region] || "euw1", reg = REGIONAL[region] || "europe", accHost = ACCOUNT_HOST[reg];
@@ -249,8 +254,18 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
   // Profil déjà calculé (refait à chaque lecture chez Riot) : une seule lecture en base au lieu de centaines.
   const pKey = `prof:${depth}:${reg}:${riotId.toLowerCase()}`;
   if (offline) {
-    const snap = await cacheGet<Profile>(pKey, undefined, true);
-    if (snap) return { done: true, profile: { ...snap, week: (snap.week || []).filter((g) => g.at > Date.now() - 7 * 864e5) } };
+    const snap = await cacheGet<{ profile?: Profile; puuid?: string }>(pKey, undefined, true);
+    if (snap?.profile && snap.puuid) {
+      // Le rang vient toujours du dernier classement lu (il peut être plus récent que le profil, ex. analyse rapide
+      // gardée d'avant une mise à jour faite depuis la page Stats) : même rang partout dans l'appli.
+      const lg = await cacheGet<LeagueEntry[]>(`league:${plat}:${snap.puuid}`, undefined, true);
+      return { done: true, profile: {
+        ...snap.profile,
+        ...(lg ? { ranks: ranksOf(lg) } : {}),
+        rankBefore: await ranksBefore(riotId),
+        week: (snap.profile.week || []).filter((g) => g.at > Date.now() - 7 * 864e5),
+      } };
+    }
   }
   try {
     // 1. Compte (Riot ID → identifiant permanent)
@@ -262,7 +277,7 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
 
     // 2. Classement, maîtrise, liste des parties classées
     const lKey = `league:${plat}:${puuid}`, mKey = `mast:${plat}:${puuid}`, iKey = `rk90:${reg}:${puuid}`;
-    let league = await cacheGet<{ queueType: string; tier: string; rank: string; leaguePoints: number; wins: number; losses: number }[]>(lKey, since);
+    let league = await cacheGet<LeagueEntry[]>(lKey, since);
     if (!league && b.ok) {
       league = (await riot<typeof league>(plat, `/lol/league/v4/entries/by-puuid/${puuid}`, b)) || [];
       await cachePut(lKey, league, TTL.league);
@@ -334,10 +349,9 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
       add(byRole.get(x.r)!, x, at);
     }
     const sorted = (m: Map<string, ChampStat>) => [...m.values()].sort((a, c) => c.n - a.n || c.w - a.w);
-    const Q: Record<string, "solo" | "flex"> = { RANKED_SOLO_5x5: "solo", RANKED_FLEX_SR: "flex" };
     const profile: Profile = {
       riotId, found: true,
-      ranks: league.filter((l) => Q[l.queueType]).map((l) => ({ queue: Q[l.queueType], tier: l.tier, rank: l.rank, lp: l.leaguePoints, w: l.wins, l: l.losses })),
+      ranks: ranksOf(league),
       games: mine.length, wins: mine.filter((m) => m.x.w).length, roles,
       champs: sorted(champs),
       roleChamps: Object.fromEntries([...byRole].map(([r, m]) => [r, sorted(m)])),
@@ -348,7 +362,7 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
       week: mine.filter((m) => m.at > Date.now() - 7 * 864e5).map((m) => ({ at: m.at, q: m.q, c: m.x.c, r: m.x.r, w: m.x.w, k: m.x.k, d: m.x.d, a: m.x.a })),
       rankBefore: await ranksBefore(riotId),
     };
-    await cachePut(pKey, profile, TTL.profile);
+    await cachePut(pKey, { profile, puuid }, TTL.profile);
     return { done: true, profile };
   } catch (e) {
     if (e instanceof RetryLater) return { done: false, have: 0, need };

@@ -58,6 +58,19 @@ export function Prep({ sub }: { sub?: string }) {
     else try { localStorage.removeItem(PENDING_KEY); } catch { /* stockage indisponible */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Préparation gardée sur l'appareil : ses profils sont relus en base (sans appel à Riot) pour afficher
+  // le même rang et les mêmes parties que la page Stats, même si la préparation date de plusieurs jours.
+  useEffect(() => {
+    if (!data || localStorage.getItem(PENDING_KEY)) return;
+    const d0 = data;
+    const altsOf = (id: string) => roster.find((p) => p.riotId && p.riotId.toLowerCase() === id.toLowerCase())?.alts || [];
+    const all = [...new Set([...d0.ours, ...d0.ours.flatMap(altsOf), ...d0.theirs])];
+    loadProfiles(all, { depth, region: d0.region, once: true }).then((r) => {
+      if (!Object.keys(r.profiles).length) return;
+      setData((cur) => (cur && cur.at === d0.at ? { ...cur, profiles: { ...cur.profiles, ...r.profiles } } : cur));
+    }).catch(() => undefined);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const upcoming = S.planned.filter((p) => p.date >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const pickPlan = (id: string) => {
     const p = S.planned.find((x) => x.id === id);
