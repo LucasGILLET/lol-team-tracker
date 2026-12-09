@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { ROLE_LABEL, useApp } from "../lib/ctx";
 import type { MemberRole } from "../lib/types";
+import { RiotStatusCard } from "../components/RiotStatus";
 
 interface MemberRow { id: string; name: string; email: string; role: MemberRole; playerId: string | null; createdAt: string }
 interface InviteRow { token: string; role: MemberRole; playerId: string | null; expiresAt: string }
@@ -138,6 +139,7 @@ export function Admin() {
         )}
         <p className="mut small">Joueur : consulte tout et modifie ses dispos · Coach : saisit et importe les scrims, gère le roster · Admin : gère les comptes.</p>
       </div>
+      <RiotStatusCard />
       <DiscordCard />
       <BackupCard />
     </>

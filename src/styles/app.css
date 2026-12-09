@@ -1403,3 +1403,16 @@ a.nl { display: inline-flex; align-items: center; text-decoration: none; cursor:
   .pp-updb { padding: 8px 11px; font-size: 13.5px; }
 }
 .pp-upd small.pp-warn { color: var(--ko); white-space: normal; max-width: 240px; text-align: center; }
+/* Admin › Lectures Riot */
+.rs-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rs-h h2 { margin: 0; flex: 1; }
+.rs-l { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.rs-l li { display: grid; grid-template-columns: 10px 170px 1fr; gap: 10px; align-items: baseline; font-size: 13.5px; }
+.rs-l i { width: 10px; height: 10px; border-radius: 50%; background: var(--mut); transform: translateY(1px); }
+.rs-l i.g { background: var(--ok); } .rs-l i.r { background: var(--ko); } .rs-l i.w { background: var(--may); }
+.rs-w { overflow-x: auto; }
+.rs-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rs-t th { text-align: left; color: var(--mut); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--bd); }
+.rs-t td { padding: 6px 8px; border-bottom: 1px solid var(--bd); vertical-align: top; }
+.rs-t .g { color: var(--ok); } .rs-t .r { color: var(--ko); } .rs-t .b { color: var(--ac); font-weight: 700; }
+@media (max-width: 700px) { .rs-l li { grid-template-columns: 10px 1fr; } .rs-l li span { grid-column: 2; } }
