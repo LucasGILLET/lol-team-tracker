@@ -1402,3 +1402,4 @@ a.nl { display: inline-flex; align-items: center; text-decoration: none; cursor:
   .pp-rec > span { max-width: 74px; }
   .pp-updb { padding: 8px 11px; font-size: 13.5px; }
 }
+.pp-upd small.pp-warn { color: var(--ko); white-space: normal; max-width: 240px; text-align: center; }

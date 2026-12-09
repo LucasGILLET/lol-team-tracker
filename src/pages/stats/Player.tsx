@@ -10,6 +10,7 @@ import { RoleIcon, UiIcon } from "../../components/icons";
 import { Modal as Popup } from "../../components/Modal";
 import { Carousel } from "../../components/Carousel";
 import { PoolCard, SYNC_IC, useSoloQ, type Solo } from "../../components/Pool";
+import { progText } from "../../lib/soloq";
 import { css, PhaseCard, rc, WrBar } from "./common";
 
 // ------------------------------------------------------------------ profil joueur
@@ -250,7 +251,7 @@ function UpdateBtn({ solo }: { solo: Solo }) {
         title="Relire chez Riot ses dernières parties, son rang et son icône (continue même si tu fermes l’appli)">
         {SYNC_IC}{busy ? "Mise à jour…" : "Mettre à jour"}
       </button>
-      {when && <small>Lu chez Riot {when}</small>}
+      {busy && solo.prog ? <small>{progText(solo.prog)}</small> : solo.warn ? <small className="pp-warn" role="alert">{solo.warn}</small> : when && <small>Lu chez Riot {when}</small>}
     </div>
   );
 }

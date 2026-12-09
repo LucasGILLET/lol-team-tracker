@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db, type Stmt } from "./db";
 import { Budget, cachePrune, checkRiotId, playerStep, RiotError, type Profile } from "./riot";
 import { proMeta } from "./meta";
-import { enqueue, kickWorker, queueState, type QueueRow } from "./worker";
+import { enqueue, kickWorker, lockState, noteOrigin, queueAll, queueState, readStat, type QueueRow } from "./worker";
 import { DISCORD_RE, discordLine, postDiscord } from "./discord";
 import { Creds, RoleZ, SeriesZ, type SeriesIn } from "./validation";
 import {
@@ -346,7 +346,7 @@ route("POST", "/api/prep/step", "player", async ({ req }) => {
 // --- lectures Riot en arrière-plan : demandées ici, faites par le serveur même l'appli fermée
 const RegionZ = z.enum(["euw", "eune", "na", "kr", "br", "lan", "las", "oce", "tr", "ru", "jp", "me", "sg", "tw", "vn"]);
 const teamRegion = async () => (await (await db()).query<{ region: string }>("select region from team where id = 1"))[0]?.region || "euw";
-const queueView = (rows: QueueRow[]) => rows.map((r) => ({ id: r.riot_id, done: !!r.done_at, have: r.have, need: r.need, err: r.err || undefined }));
+const queueView = (rows: QueueRow[]) => rows.map((r) => ({ id: r.riot_id, done: !!r.done_at, have: r.have, need: r.need, err: r.err || undefined, ahead: r.done_at ? undefined : r.ahead }));
 
 route("POST", "/api/riot/queue", "player", async ({ req }) => {
   const c = await body(req, z.object({
@@ -362,7 +362,7 @@ route("POST", "/api/riot/queue", "player", async ({ req }) => {
   // Mise à jour demandée : l'icône des joueurs de l'équipe concernés est relue tout de suite.
   if (since) await refreshIcons(region, c.players, since);
   await kickWorker();
-  return json({ state: queueView(await queueState(c.players, region)) });
+  return json({ state: queueView(await queueState(c.players, region)), running: (await lockState()).held });
 });
 
 route("GET", "/api/riot/queue", "player", async ({ req }) => {
@@ -372,7 +372,28 @@ route("GET", "/api/riot/queue", "player", async ({ req }) => {
   const state = await queueState(ids, region);
   // Rien n'avance depuis un moment (travailleur arrêté) : on le relance.
   if (state.some((r) => !r.done_at)) await kickWorker();
-  return json({ state: queueView(state) });
+  return json({ state: queueView(state), running: (await lockState()).held });
+});
+
+// État des lectures Riot (page Admin) : clé, travailleur, file d'attente et dernières erreurs.
+route("GET", "/api/riot/status", "coach", async () => {
+  const [kick, run, daily, riot, lock, queue] = await Promise.all([readStat("kick"), readStat("run"), readStat("daily"), readStat("riot"), lockState(), queueAll()]);
+  return json({
+    key: !!process.env.RIOT_API_KEY, running: lock.held, kick, run, daily, riot,
+    queue: queue.map((r) => ({ id: r.riot_id, depth: r.depth, prio: r.prio || 0, done: !!r.done_at, doneAt: r.done_at, requestedAt: r.requested_at, startedAt: r.started_at, have: r.have, need: r.need, err: r.err || undefined })),
+  });
+});
+
+// Relancer le travail tout de suite ; `retry` : redemander aussi les comptes en erreur.
+route("POST", "/api/riot/kick", "coach", async ({ req }) => {
+  const c = await body(req, z.object({ retry: z.boolean().optional() }));
+  if (!process.env.RIOT_API_KEY) throw new HttpError(503, "Clé Riot absente : ajoute RIOT_API_KEY dans les réglages du serveur.");
+  if (c.retry) {
+    const bad = (await queueAll()).filter((r) => r.err);
+    for (const r of bad) await enqueue([r.riot_id], r.region, r.depth, r.since ? Number(r.since) : undefined);
+  }
+  await kickWorker();
+  return json({ ok: true });
 });
 
 // Méta pro (picks et bans des games pro récentes), gardée 12 h.
@@ -726,6 +747,7 @@ route("POST", "/api/legacy-import", "admin", async ({ req, me }) => {
 // ------------------------------------------------------------------ point d'entrée
 export async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
+  noteOrigin(url.origin);
   const path = url.pathname.replace(/\/+$/, "");
   try {
     const r = routes.find((x) => x.method === req.method && x.re.test(path));

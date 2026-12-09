@@ -150,6 +150,9 @@ create table if not exists riot_queue (
   err          text,
   primary key (riot_id, region)
 );
+-- Demandes faites depuis l'appli (« Mettre à jour », Prépa) : avant la mise à jour quotidienne automatique.
+alter table riot_queue add column if not exists prio int not null default 0;
+alter table riot_queue add column if not exists started_at timestamptz;
 
 -- Export en un clic : ticket temporaire (haché) donné au script d'export local, et parties envoyées par ce script
 -- en attente sur la page Importer.

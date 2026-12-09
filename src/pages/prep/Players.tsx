@@ -7,7 +7,7 @@ import { useApp } from "../../lib/ctx";
 import { champById } from "../../lib/dd";
 import { plRows } from "../../lib/stats";
 import { plural } from "../../lib/format";
-import { loadProfiles } from "../../lib/soloq";
+import { loadProfiles, progText, type Progress } from "../../lib/soloq";
 import { mergeProfiles, rankLabel, rankValue, ROLE_OF, type Profile, type Rank } from "../../lib/prep";
 import { RoleIcon } from "../../components/icons";
 import { Badge } from "../../components/Champ";
@@ -54,16 +54,21 @@ function lpDelta(now?: Rank, before?: Rank): number | null {
 }
 
 function WeekCard({ ids, name }: { ids: string[]; name: string }) {
-  const { S } = useApp();
+  const { S, toast } = useApp();
   const [p, setP] = useState<Profile | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState<Progress | null>(null);
   const key = ids.join("|");
   const load = async (update: boolean) => {
     if (update) setBusy(true);
     try {
-      const r = await loadProfiles(ids, { depth: "full", region: S.region, ...(update ? { since: Date.now() } : { once: true }) });
+      const r = await loadProfiles(ids, { depth: "full", region: S.region, onProgress: setProg, ...(update ? { since: Date.now() } : { once: true }) });
       setP(mergeProfiles(ids.map((id) => r.profiles[id])) || null);
-    } catch { setP((o) => o ?? null); } finally { setBusy(false); }
+      if (r.errors?.length) toast(r.errors[0], "err");
+    } catch (e) {
+      setP((o) => o ?? null);
+      if (update) toast((e as Error).message, "err");
+    } finally { setBusy(false); setProg(null); }
   };
   useEffect(() => { if (ids.length) void load(false); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -85,6 +90,7 @@ function WeekCard({ ids, name }: { ids: string[]; name: string }) {
         <h2>Cette semaine en classée</h2>
         <button type="button" className="upb" disabled={busy} onClick={() => void load(true)}>{busy ? "Lecture chez Riot…" : "Mettre à jour"}</button>
       </div>
+      {busy && prog && <p className="mut small" role="status">{progText(prog)} · continue même si tu fermes l’appli</p>}
       {p === undefined ? <p className="mut">Chargement…</p>
         : !p ? <p className="mut">Parties pas encore lues chez Riot : clique sur « Mettre à jour » (ça continue même si tu fermes l’appli).</p>
         : (

@@ -233,6 +233,27 @@ describe("préparation (API Riot)", () => {
       expect(p.rankBefore[0]).toMatchObject({ queue: "solo", tier: "GOLD", lp: 50 });
     } finally { vi.stubGlobal("fetch", real); }
   });
+  it("fait passer les demandes de l'appli avant la mise à jour quotidienne, sans renvoyer un compte au bout", async () => {
+    process.env.RIOT_API_KEY = "test";
+    const { enqueue } = await import("../server/worker");
+    await enqueue(["Jour1#EUW", "Jour2#EUW"], "euw", "full", Date.now(), 0);
+    const q = await call("POST", "/api/riot/queue", { players: ["Clic#EUW"] });
+    expect(q.data.state[0]).toMatchObject({ id: "clic#euw", ahead: 0 });
+    // Redemander un compte déjà en attente garde sa place (il attendait depuis plus longtemps) et prend la priorité de l'appli.
+    await call("POST", "/api/riot/queue", { players: ["Jour2#EUW"] });
+    const st = await call("GET", "/api/riot/queue?ids=Jour1%23EUW,Jour2%23EUW,Clic%23EUW");
+    const ahead = Object.fromEntries(st.data.state.map((r: { id: string; ahead: number }) => [r.id, r.ahead]));
+    expect(ahead["jour2#euw"]).toBe(0);
+    expect(ahead["clic#euw"]).toBe(1);
+    expect(ahead["jour1#euw"]).toBe(2);
+    // Page Admin : état lisible, avec la file dans l'ordre de lecture.
+    const s = await call("GET", "/api/riot/status");
+    expect(s.status).toBe(200);
+    expect(s.data.key).toBe(true);
+    expect(s.data.queue.filter((r: { done: boolean }) => !r.done).map((r: { id: string }) => r.id).slice(0, 3)).toEqual(["jour2#euw", "clic#euw", "jour1#euw"]);
+    const { db } = await import("../server/db");
+    await (await db()).query("delete from riot_queue where riot_id = any($1)", [["jour1#euw", "jour2#euw", "clic#euw"]]);
+  });
   it("s'arrête et demande d'attendre quand Riot limite", async () => {
     const real = globalThis.fetch;
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "7" } }));

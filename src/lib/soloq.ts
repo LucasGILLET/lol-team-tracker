@@ -7,9 +7,25 @@ import { api } from "./api";
 import type { Profile } from "./prep";
 
 export type Depth = "fast" | "full";
-export interface Progress { done: number; total: number; wait: number; eta: number }
+/**
+ * Avancement : `ahead` = comptes d'autres joueurs à lire avant (file d'attente du serveur),
+ * `idle` = le serveur n'a pas encore commencé (relancé automatiquement, au pire dans les 10 min).
+ */
+export interface Progress { done: number; total: number; wait: number; eta: number; ahead?: number; idle?: boolean }
 
-interface QState { id: string; done: boolean; have: number; need: number; err?: string }
+interface QState { id: string; done: boolean; have: number; need: number; err?: string; ahead?: number }
+interface QResp { state: QState[]; running?: boolean }
+
+/** Texte d'avancement : file d'attente, démarrage, ou temps restant. */
+export function progText(p: Progress): string {
+  if (p.idle) return "En attente du serveur, la lecture va démarrer";
+  if (p.ahead) return `En file d'attente : ${p.ahead} compte${p.ahead > 1 ? "s" : ""} à lire avant`;
+  return `Lecture des parties chez Riot${p.eta >= 60 ? ` · environ ${Math.round(p.eta / 60)} min restantes` : ""}`;
+}
+
+/** Message clair pour une erreur de lecture Riot gardée par le serveur. */
+export const riotErr = (e: string, inAdmin = false) => (/clé riot|401|403/i.test(e)
+  ? `Riot refuse la clé : elle a sans doute expiré. ${inAdmin ? "Remplace RIOT_API_KEY dans Netlify puis redéploie." : "Un admin doit la remplacer (voir Admin › Lectures Riot)."}` : e);
 interface Step { profiles: Record<string, Profile>; wait: number; have: number; need: number }
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -55,7 +71,7 @@ async function cached(ids: string[], region: string | undefined, depth: Depth): 
 export async function loadProfiles(ids: string[], opts: {
   depth: Depth; region?: string; once?: boolean; stop?: () => boolean; onProgress?: (p: Progress) => void;
   since?: number;
-}): Promise<{ profiles: Record<string, Profile>; complete: boolean; eta: number; pending?: boolean }> {
+}): Promise<{ profiles: Record<string, Profile>; complete: boolean; eta: number; pending?: boolean; errors?: string[] }> {
   const all = [...new Set(ids)];
   const key = (x: string) => x.trim().toLowerCase();
   const qs = () => `/api/riot/queue?ids=${encodeURIComponent(all.join(","))}${opts.region ? `&region=${opts.region}` : ""}`;
@@ -70,7 +86,8 @@ export async function loadProfiles(ids: string[], opts: {
     return pr;
   }
 
-  let { state } = await api<{ state: QState[] }>("POST", "/api/riot/queue", { players: all, region: opts.region, depth: opts.depth, since: opts.since });
+  let r: QResp = await api<QResp>("POST", "/api/riot/queue", { players: all, region: opts.region, depth: opts.depth, since: opts.since });
+  let { state } = r;
   let eta = 0;
   for (let round = 0; round < 2000 && !opts.stop?.(); round++) {
     const by = new Map(state.map((s) => [s.id, s]));
@@ -79,17 +96,22 @@ export async function loadProfiles(ids: string[], opts: {
     const part = rows.reduce((t, s) => t + (s && !s.done && s.need ? s.have / s.need : 0), 0);
     // Temps restant : une requête par partie, et la clé Riot en permet 100 toutes les 2 minutes.
     eta = rows.reduce((t, s) => t + (s && !s.done ? Math.max(0, (s.need || 150) - s.have) : 0), 0) * 1.2;
-    opts.onProgress?.({ done: doneN + part, total: all.length, wait: 0, eta });
+    const waiting = rows.filter((s) => s && !s.done);
+    const ahead = waiting.length ? Math.min(...waiting.map((s) => s!.ahead || 0)) : 0;
+    const idle = waiting.length > 0 && !r.running && waiting.every((s) => !s!.have);
+    opts.onProgress?.({ done: doneN + part, total: all.length, wait: 0, eta, ahead, idle });
     if (rows.every((s) => s?.done)) break;
     await sleep(3000);
     if (opts.stop?.()) break;
-    ({ state } = await api<{ state: QState[] }>("GET", qs()));
+    r = await api<QResp>("GET", qs());
+    ({ state } = r);
   }
   const got = await cached(all, opts.region, opts.depth);
   remember(got, opts.region, opts.depth);
-  const errs = state.filter((s) => s.err).map((s) => s.err!);
+  const errs = [...new Set(state.filter((s) => s.err).map((s) => riotErr(s.err!)))];
   if (errs.length && !Object.keys(got).length) throw new Error(errs[0]);
-  return { profiles: got, complete: all.every((x) => got[x]), eta };
+  // Des profils (anciens) existent mais la relecture a échoué : on le dit, au lieu de faire comme si c'était à jour.
+  return { profiles: got, complete: all.every((x) => got[x]), eta, errors: errs.length ? errs : undefined };
 }
 
 /** Lecture « base seulement » ; `pending` dit si le serveur est encore en train de lire chez Riot. */

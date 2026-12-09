@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import { useApp } from "../lib/ctx";
 import { canonChamp, champById } from "../lib/dd";
 import { atRole, mergeProfiles, metaKey, type ChampStat, type Profile } from "../lib/prep";
-import { loadProfiles, peekProfiles, type Progress } from "../lib/soloq";
+import { loadProfiles, peekProfiles, progText, type Progress } from "../lib/soloq";
 import { ApiError } from "../lib/api";
 import { plRows } from "../lib/stats";
 import type { PoolEntry, PoolTier } from "../lib/types";
@@ -221,7 +221,7 @@ const since = (t: number) => {
 };
 const soloLine = (c?: ChampStat) => c ? `${c.n} game${c.n > 1 ? "s" : ""} · ${Math.round((100 * c.w) / c.n)} %${c.last ? ` · ${ago(c.last)}` : ""}` : "pas joué en 3 mois";
 
-export interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; updating?: boolean; run: () => void; stop: () => void; update: () => void }
+export interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; updating?: boolean; warn?: string; run: () => void; stop: () => void; update: () => void }
 
 /**
  * Profil soloQ d'un joueur (tous ses comptes). Une première étape est faite tout de suite :
@@ -245,7 +245,8 @@ export function useSoloQ(ids: string[], region?: string, onUpdated?: () => void)
       const r = await loadProfiles(ids, { depth: "full", region, once, since, stop: () => stopped.current, onProgress: (prog) => setSt((x) => ({ ...x, prog })) });
       if (stopped.current) return;
       const profile = mergeProfiles(ids.map((id) => r.profiles[id]));
-      setSt((x) => ({ state: r.complete ? "done" : x.profile && once ? x.state : "partial", profile: r.complete ? profile : once ? x.profile : undefined, eta: r.eta }));
+      setSt((x) => ({ state: r.complete ? "done" : x.profile && once ? x.state : "partial", profile: r.complete ? profile : once ? x.profile : undefined, eta: r.eta,
+        warn: r.errors?.[0] || (once ? x.warn : undefined) }));
       // Le serveur est déjà en train de lire ses parties (demandé plus tôt) : on suit l'avancement.
       if (once && r.pending) void go(false);
       if (since && r.complete) onUpdated?.();
@@ -283,7 +284,7 @@ function RealPool({ pl, pool, solo, R, edit, busy, dnd, onSet }: {
           <div className="prep-pg" role="status" aria-live="polite">
             <div className="prep-bar"><i style={{ width: `${Math.round((100 * p.done) / Math.max(1, p.total))}%` }} /></div>
             <span className="mut small">
-              Lecture des parties chez Riot{p.eta >= 60 ? ` · environ ${Math.round(p.eta / 60)} min restantes` : ""} · continue même si tu fermes l’appli
+              {progText(p)} · continue même si tu fermes l’appli
               {" "}<button type="button" className="lnk" onClick={solo.stop}>Arrêter</button>
             </span>
           </div>

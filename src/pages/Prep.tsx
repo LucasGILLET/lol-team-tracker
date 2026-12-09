@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { api } from "../lib/api";
-import { loadProfiles } from "../lib/soloq";
+import { loadProfiles, type Progress } from "../lib/soloq";
 import { champById, champByKey, useDD } from "../lib/dd";
 import { fd, plural, res } from "../lib/format";
 import {
@@ -38,7 +38,7 @@ export function Prep({ sub }: { sub?: string }) {
   const [ours, setOurs] = useState(fromLast ? last.ours.join("\n") : roster.filter((p) => p.riotId).map((p) => p.riotId).join("\n"));
   const [theirs, setTheirs] = useState(plan?.opgg || (fromLast ? last.theirs.join("\n") : ""));
   const [data, setData] = useState<Saved | null>(fromLast ? last : null);
-  const [busy, setBusy] = useState<{ done: number; total: number; wait: number; eta: number } | null>(null);
+  const [busy, setBusy] = useState<Progress | null>(null);
   // Analyse rapide (80 parties par joueur) ou complète (toutes les parties des 3 mois), gardée sur l'appareil.
   const [depth, setDepthS] = useState<"fast" | "full">(() => (localStorage.getItem(DEPTH_KEY) === "fast" ? "fast" : "full"));
   const setDepth = (d: "fast" | "full") => { setDepthS(d); try { localStorage.setItem(DEPTH_KEY, d); } catch { /* stockage indisponible */ } };
@@ -98,13 +98,14 @@ export function Prep({ sub }: { sub?: string }) {
     try { localStorage.setItem(PENDING_KEY, JSON.stringify(pend)); } catch { /* stockage plein */ }
     try {
       // Quota Riot presque atteint : loadProfiles attend ce que le serveur demande (compte à rebours affiché).
-      const { profiles: got, complete } = await loadProfiles(all, { depth, region, since, stop: () => stop.current, onProgress: setBusy });
+      const { profiles: got, complete, errors } = await loadProfiles(all, { depth, region, since, stop: () => stop.current, onProgress: setBusy });
       if (stop.current) return;
       const saved: Saved = { at: Date.now(), opp: again ? again.opp : opp.trim(), ours: a.ids, theirs: b.ids, region, profiles: got, roles: data?.roles };
       setData(saved);
       try { localStorage.setItem(LAST_KEY, JSON.stringify(saved)); } catch { /* stockage plein */ }
       try { localStorage.removeItem(PENDING_KEY); } catch { /* stockage indisponible */ }
-      if (!complete) toast("Certains joueurs n'ont pas pu être chargés, relance pour compléter.", "err");
+      if (errors?.length) toast(errors[0], "err");
+      else if (!complete) toast("Certains joueurs n'ont pas pu être chargés, relance pour compléter.", "err");
     } catch (e) {
       toast((e as Error).message, "err");
     } finally {
@@ -165,7 +166,7 @@ export function Prep({ sub }: { sub?: string }) {
             <div className="prep-bar"><i style={{ width: `${Math.round((100 * busy.done) / busy.total)}%` }} /></div>
             <span className="mut">
               {Math.floor(busy.done)} / {busy.total} joueurs
-              {busy.eta >= 60 && ` · environ ${Math.round(busy.eta / 60)} min restantes`}
+              {busy.idle ? " · en attente du serveur, la lecture va démarrer" : busy.ahead ? ` · en file d'attente (${busy.ahead} compte${busy.ahead > 1 ? "s" : ""} avant)` : busy.eta >= 60 ? ` · environ ${Math.round(busy.eta / 60)} min restantes` : ""}
               {" · continue même si tu fermes l’appli"}
             </span>
           </div>
