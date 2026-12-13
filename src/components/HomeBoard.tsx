@@ -19,7 +19,7 @@ function accountsOf(roster: { id: string; riotId?: string; alts?: string[] }[]) 
 }
 
 export function SoloWeek() {
-  const { S, roster, nav } = useApp();
+  const { S, roster, nav, can, openDr } = useApp();
   const accts = useMemo(() => accountsOf(roster), [roster]);
   const all = useMemo(() => [...new Set(accts.flatMap((a) => a.ids))], [accts]);
   // Affichage immédiat avec ce qui est gardé sur l'appareil, puis relu en base.
@@ -70,7 +70,7 @@ export function SoloWeek() {
             <button type="button" onClick={() => { nav("stats", pl.id); window.scrollTo(0, 0); }} title={`Voir les stats de ${pl.name}`}>
               <span className="hb-who"><RoleIcon role={pl.role} /><b>{pl.name}</b></span>
               {!got ? <><Sk w={90} h={12} /><Sk w={50} h={12} /><Sk w={70} h={12} /></>
-                : !has ? <span className="mut small hb-span">Pas de compte Riot</span>
+                : !has ? <span className="mut small hb-span">{can("coach") ? <>Pas de compte Riot · <span className="lnk-t" role="link" tabIndex={0} onClick={(e) => { e.stopPropagation(); openDr("equipe"); }}>l’ajouter</span></> : "Pas de compte Riot"}</span>
                 : !p ? <span className="mut small hb-span">Pas encore lu</span>
                 : <>
                     <span className={`hb-rank${now ? ` t-${now.tier.toLowerCase()}` : ""}`}>{now ? rankLabel(now) : "Non classé"}</span>

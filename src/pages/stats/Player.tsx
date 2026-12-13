@@ -2,6 +2,7 @@
 import { PlayerIcon, PlayerRank } from "../../components/RiotId";
 import { useState } from "react";
 import { useApp } from "../../lib/ctx";
+import { Empty } from "../../components/Empty";
 import { fd, fD, fmtOf, fT, gdc, gpch, nf, plural } from "../../lib/format";
 import { chId } from "../../lib/dd";
 import { plBest, plRows, RD_AX, rdMean, type PlRow } from "../../lib/stats";
@@ -47,8 +48,9 @@ export function PlayerStats({ pid }: { pid: string }) {
     return (
       <div className="pp-hero"><div className="pp-id"><h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
           {pl.riotId && <PlayerRank profile={solo.profile} />}
-        <div className="pp-sub">Aucune game enregistrée pour ce joueur.</div></div>
-        {pl.riotId && <UpdateBtn solo={solo} />}</div>
+        </div>
+        {pl.riotId && <UpdateBtn solo={solo} />}
+        <NoGames pid={pl.id} name={pl.name} riot={!!pl.riotId} /></div>
     );
   }
   const sum = (a: PlRow[], f: (x: PlRow) => number) => a.reduce((t, x) => t + f(x), 0);
@@ -310,5 +312,22 @@ function Radar({ name, all }: { pid: string; name: string; all: PlRow[] }) {
         })}
       </svg>
     </>
+  );
+}
+
+/** Joueur sans game en scrim : ce qu'il faut faire pour remplir sa page. */
+function NoGames({ name, riot }: { pid: string; name: string; riot: boolean }) {
+  const { can, openDr } = useApp();
+  return (
+    <div className="pp-empty">
+      <Empty small icon="stats" title={`Pas encore de game pour ${name}`}
+        action={can("coach") && <>
+          <button type="button" className="pri" onClick={() => openDr("scrim")}>Saisir un scrim</button>
+          {!riot && <button type="button" onClick={() => openDr("equipe")}>Ajouter son Riot ID</button>}
+        </>}>
+        Ses stats, ses champions et ses graphiques apparaissent dès sa première game en scrim ou en match officiel.
+        {!riot && " Avec son Riot ID, on voit aussi son rang et son pool en soloQ."}
+      </Empty>
+    </div>
   );
 }

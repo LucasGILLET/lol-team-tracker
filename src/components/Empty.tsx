@@ -3,13 +3,14 @@ import type { ReactNode } from "react";
 import type { Tab } from "../lib/types";
 import { NavIcon } from "./MobileNav";
 
-export function Empty({ icon, title, children, action }: { icon: Tab; title: string; children?: ReactNode; action?: ReactNode }) {
+/** `small` : version compacte, posée dans une carte (pas de grand halo). */
+export function Empty({ icon, title, children, action, small }: { icon: Tab; title: string; children?: ReactNode; action?: ReactNode; small?: boolean }) {
   return (
-    <div className="pn empty2">
+    <div className={`pn empty2${small ? " e2-sm" : ""}`}>
       <span className="e2-ic"><NavIcon tab={icon} /></span>
       <b>{title}</b>
       {children && <p>{children}</p>}
-      {action}
+      {action && <div className="e2-act">{action}</div>}
     </div>
   );
 }

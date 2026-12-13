@@ -74,7 +74,9 @@ export function Stats({ sub }: { sub?: string }) {
         {isFiltered(f) && <button type="button" className="lnk" onClick={() => set({ days: 0, patch: "", opp: "" })}>Retirer les filtres</button>}
       </div>
       {!F.scrims.length ? (
-        <div className="card mut">Aucune série ne correspond à ces filtres.</div>
+        <Empty small icon="stats" title="Rien sur cette période" action={<button type="button" className="pri" onClick={() => set({ days: 0, patch: "", opp: "" })}>Retirer les filtres</button>}>
+          Aucune série ne correspond à ces filtres. Élargis la période, le patch ou l’adversaire.
+        </Empty>
       ) : (
         <Ctx.Provider value={{ ...app, S: F }}>
           <div key={statTab} className={dir ? `sw-in sw-${dir > 0 ? "r" : "l"}` : undefined}>

@@ -1517,3 +1517,10 @@ td.best, td b { font-weight: 600; }
   .hb-solo .hb-lp { grid-row: 1; grid-column: 2; }
 }
 .hb-h { flex-wrap: wrap; row-gap: 2px; } .hb-h h2 { white-space: nowrap; }
+/* Pages vides : version compacte dans une carte, plusieurs actions côte à côte */
+.empty2 .e2-act { position: relative; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.empty2.e2-sm { padding: 28px 20px 24px; }
+.empty2.e2-sm::before { opacity: .5; }
+.empty2.e2-sm > b { font-size: 17px; }
+.pp-empty { flex-basis: 100%; margin-top: 14px; }
+.lnk-t { color: var(--ac); text-decoration: underline; cursor: pointer; }

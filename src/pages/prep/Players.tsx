@@ -9,6 +9,7 @@ import { plRows } from "../../lib/stats";
 import { plural } from "../../lib/format";
 import { loadProfiles, progText, type Progress } from "../../lib/soloq";
 import { SkLines } from "../../components/Skeleton";
+import { Empty } from "../../components/Empty";
 import { mergeProfiles, rankLabel, rankValue, ROLE_OF, type Profile, type Rank } from "../../lib/prep";
 import { RoleIcon } from "../../components/icons";
 import { Badge } from "../../components/Champ";
@@ -38,11 +39,11 @@ export function PrepPlayers() {
 }
 
 function PlayerScrims({ pid }: { pid: string }) {
-  const { S } = useApp();
+  const { S, openDr } = useApp();
   const rows = useMemo(() => plRows(S, pid), [S, pid]);
   return (
     <>
-      {rows.length ? <TrendCard rows={rows} /> : <section className="card mut">Pas encore de game en scrim pour ce joueur.</section>}
+      {rows.length ? <TrendCard rows={rows} /> : <Empty small icon="scrims" title="Pas encore de game en scrim" action={<button type="button" className="pri" onClick={() => openDr("scrim")}>Saisir un scrim</button>}>L’évolution de ses stats et sa carte de placement apparaissent dès sa première game.</Empty>}
       <PlacementCard pid={pid} />
     </>
   );
