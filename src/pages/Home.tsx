@@ -11,6 +11,7 @@ import { Carousel } from "../components/Carousel";
 import { availAt, hasAvailSoon } from "../lib/avail";
 import { TeamLogo } from "../components/TeamLogo";
 import { EmptyScrims } from "./SeriesList";
+import { ChampsNow, SoloWeek } from "../components/HomeBoard";
 
 const AVN = ["unk", "ok", "may", "ko"];
 const AVT = ["non renseigné", "dispo", "peut-être", "indispo"];
@@ -78,6 +79,10 @@ export function Home() {
         </div>
       </section>
       <section className="pz"><Poster compact /></section>
+      <div className="hb-row">
+        <SoloWeek />
+        <ChampsNow />
+      </div>
       {latest ? <Recent /> : <><div style={{ height: 16 }} /><EmptyScrims /></>}
     </>
   );
