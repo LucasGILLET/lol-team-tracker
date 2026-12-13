@@ -7,6 +7,7 @@ import { fd } from "../lib/format";
 import { fmtNum, METRICS } from "../lib/gameMetrics";
 import type { PlRow } from "../lib/stats";
 import { Figures } from "./Figures";
+import { CH } from "../lib/chart";
 
 const WIN = 5;
 const KEY = "trend-metric";
@@ -78,10 +79,10 @@ export function TrendCard({ rows }: { rows: PlRow[] }) {
           ))}
           {m.signed && <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className="gl-0" />}
           <line x1={L} x2={W - R} y1={y(avg)} y2={y(avg)} className="gs-eq" />
-          <polyline points={pts.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--mut)" strokeOpacity=".45" strokeWidth="1.5" strokeLinejoin="round" />
-          {N > 2 && <polyline points={roll.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--ac)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+          <polyline points={pts.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--mut)" strokeOpacity=".45" strokeWidth={CH.thin} strokeLinejoin="round" />
+          {N > 2 && <polyline points={roll.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--ac)" strokeWidth={CH.line} strokeLinejoin="round" strokeLinecap="round" />}
           {pts.map((p, i) => (
-            <circle key={i} cx={x(i)} cy={y(p.v)} r={hi === i ? 5.5 : N > 40 ? 2.5 : 4} fill={p.r.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth="1.5" />
+            <circle key={i} cx={x(i)} cy={y(p.v)} r={hi === i ? CH.dotHi : N > 40 ? CH.dotSm : CH.dot} fill={p.r.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth={CH.ring} />
           ))}
           {cur && <line x1={x(hi!)} x2={x(hi!)} y1={T} y2={H - B} className="gs-x" />}
           {pts.map((_, i) => {

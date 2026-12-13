@@ -15,6 +15,7 @@ import { DraftStats } from "../../components/DraftStats";
 import { ObjectivesCard } from "../../components/Objectives";
 import { CompareCard } from "../../components/Compare";
 import { css, Kp, PhaseCard, rc } from "./common";
+import { CH } from "../../lib/chart";
 
 export function TeamStats({ kind }: { kind: Kind }) {
   const { S, roster, nav } = useApp();
@@ -158,16 +159,16 @@ function WinrateChart({ S }: { S: TeamState }) {
           <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopOpacity=".32" style={{ stopColor: "var(--ac)" }} /><stop offset="1" stopOpacity="0" style={{ stopColor: "var(--ac)" }} /></linearGradient></defs>
           {([[1, "100 %"], [0.5, "50 %"], [0, "0 %"]] as const).map(([r, l]) => (
             <g key={l}>
-              <line x1={L} x2={W - R} y1={yy(r)} y2={yy(r)} stroke="var(--bd)" strokeDasharray={r === 0.5 ? "4 4" : undefined} />
-              <text x={L - 8} y={yy(r) + 4} textAnchor="end" fill="var(--mut)" fontSize="11">{l}</text>
+              <line x1={L} x2={W - R} y1={yy(r)} y2={yy(r)} className={r === 0.5 ? "gs-eq" : "flow-grid"} />
+              <text x={L - 8} y={yy(r) + 4} textAnchor="end" className="flow-t">{l}</text>
             </g>
           ))}
           <path d={area} fill="url(#wg)" />
-          <polyline fill="none" stroke="var(--ac)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={line} />
-          {N <= 40 && pts.map((q, i) => <circle key={i} cx={q.x.toFixed(1)} cy={q.y.toFixed(1)} r="3.2" fill={q.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth="1.5" />)}
+          <polyline fill="none" stroke="var(--ac)" strokeWidth={CH.line} strokeLinejoin="round" strokeLinecap="round" points={line} />
+          {N <= 40 && pts.map((q, i) => <circle key={i} cx={q.x.toFixed(1)} cy={q.y.toFixed(1)} r={CH.dot} fill={q.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth={CH.ring} />)}
           {h && <>
-            <line x1={h.x} x2={h.x} y1={T} y2={yy(0)} stroke="var(--mut)" strokeDasharray="3 3" />
-            <circle cx={h.x} cy={h.y} r="6" fill={h.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth="2" />
+            <line x1={h.x} x2={h.x} y1={T} y2={yy(0)} className="gs-x" />
+            <circle cx={h.x} cy={h.y} r={CH.dotHi} fill={h.win ? "var(--ok)" : "var(--ko)"} stroke="var(--pn)" strokeWidth={CH.ring} />
           </>}
         </svg>
         {h && hs && hi != null && (
@@ -178,7 +179,12 @@ function WinrateChart({ S }: { S: TeamState }) {
           </div>
         )}
         </div>
-        <div className="mut" style={{ fontSize: 12, marginTop: 6 }}>Une game par point, dans l’ordre des dates. Vert : victoire, rouge : défaite. Survole la courbe pour voir chaque game.</div>
+        <div className="flow-lg">
+          <span><i style={{ background: "var(--ac)" }} />Winrate cumulé</span>
+          <span><i style={{ background: "var(--ok)" }} />Victoire</span>
+          <span><i style={{ background: "var(--ko)" }} />Défaite</span>
+          <span className="mut small">Pointillés : 50 %. Survole la courbe pour voir chaque game.</span>
+        </div>
         <Figures head={["Game", "Date", "Adversaire", "Résultat", "Winrate cumulé"]}
           rows={gsS.map(({ s, g }, i) => [i + 1, s.date, s.opp, g.win ? "Victoire" : "Défaite", `${Math.round(100 * pts[i].r)} %`]).reverse()} />
       </div>

@@ -3,6 +3,7 @@ import { Figures } from "./Figures";
 import { useEffect, useRef, useState } from "react";
 import { goldIncomeShares, PHASES } from "../lib/phases";
 import type { Game } from "../lib/types";
+import { CH } from "../lib/chart";
 
 export interface PhaseRow { key: string; name: string; color: string; gold: (number | null)[]; kp: (number | null)[] }
 
@@ -81,7 +82,7 @@ export function GoldShareChart({ g, names }: { g: Game; names: Record<string, { 
         {order.map((pid) => {
           const pts = data.map((d) => `${x(d.m).toFixed(1)},${y(d.shares.find((s) => s.pid === pid)?.v || 0).toFixed(1)}`).join(" ");
           return (
-            <polyline key={pid} points={pts} fill="none" stroke={names[pid]?.color || "#888"} strokeWidth={focus === pid ? 3 : 2}
+            <polyline key={pid} points={pts} fill="none" stroke={names[pid]?.color || "#888"} strokeWidth={focus === pid ? CH.lineHi : CH.line}
               strokeLinejoin="round" strokeLinecap="round" opacity={focus && focus !== pid ? 0.25 : 1} />
           );
         })}

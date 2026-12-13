@@ -7,6 +7,7 @@ import { fD, fT, nf } from "../lib/format";
 import { Figures } from "./Figures";
 import { goldLead } from "../lib/gold";
 import type { Game } from "../lib/types";
+import { CH } from "../lib/chart";
 
 
 const BLUE = "#3d6df2", RED = "#e5484d";
@@ -75,14 +76,14 @@ export function GoldLeadChart({ g, team, opp }: { g: Game; team: string; opp: st
           {[...Array(Math.floor(last / 5))].map((_, i) => (i + 1) * 5).map((m) => <text key={m} x={x(m)} y={H - 5} textAnchor="middle" className="flow-t">{m}</text>)}
           <polygon points={area} fill={ours} opacity=".28" clipPath={`url(#${id}-a)`} />
           <polygon points={area} fill={theirs} opacity=".28" clipPath={`url(#${id}-b)`} />
-          <polyline points={line} fill="none" stroke={ours} strokeWidth="2" strokeLinejoin="round" clipPath={`url(#${id}-a)`} />
-          <polyline points={line} fill="none" stroke={theirs} strokeWidth="2" strokeLinejoin="round" clipPath={`url(#${id}-b)`} />
+          <polyline points={line} fill="none" stroke={ours} strokeWidth={CH.line} strokeLinejoin="round" clipPath={`url(#${id}-a)`} />
+          <polyline points={line} fill="none" stroke={theirs} strokeWidth={CH.line} strokeLinejoin="round" clipPath={`url(#${id}-b)`} />
           <text x={L + 8} y={T + 12} className="gl-lab" fill={ours}>{team} devant</text>
           <text x={L + 8} y={H - B - 6} className="gl-lab" fill={theirs}>{opp} devant</text>
           {cur && (
             <>
               <line x1={x(cur.m)} x2={x(cur.m)} y1={T} y2={H - B} className="gs-x" />
-              <circle cx={x(cur.m)} cy={y(cur.d)} r="4.5" fill={cur.d >= 0 ? ours : theirs} stroke="var(--pn)" strokeWidth="2" />
+              <circle cx={x(cur.m)} cy={y(cur.d)} r={CH.dotHi} fill={cur.d >= 0 ? ours : theirs} stroke="var(--pn)" strokeWidth={CH.ring} />
             </>
           )}
           {data.map((d, i) => (

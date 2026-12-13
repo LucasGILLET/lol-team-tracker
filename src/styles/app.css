@@ -1570,3 +1570,9 @@ td.best, td b { font-weight: 600; }
 .pp-season { color: var(--mut); white-space: nowrap; }
 .pp-season b.g { color: var(--ok); } .pp-season b.r { color: var(--ko); }
 .pp-name .rs.fw { color: #06241a; } .pp-name .rs.fl { color: #2a0a0e; }
+
+/* ------------------------------------------------------------------ graphiques : même info-bulle partout */
+.wr-tip { background: var(--deep); border-radius: 8px; padding: 7px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.5); color: var(--mut); }
+.wr-tip > b:first-child { color: var(--fg); font-weight: 600; }
+.flow-tip .flow-tip-h { font-weight: 600; }
+:root[data-theme="clair"] .flow-tip, :root[data-theme="clair"] .wr-tip { box-shadow: 0 8px 24px rgba(20, 30, 50, .14); }
