@@ -40,7 +40,7 @@ export function TeamStats({ kind }: { kind: Kind }) {
       <Carousel className="pp-kpis" size="s" label="Chiffres clés">
         <Kp c="var(--ac)" l={kindWord(kind)} v={S.scrims.length} sm={`${sw}V – ${S.scrims.length - sw}D`} />
         <Kp c={rc(wrS)} l={`Winrate ${kindWord(kind).toLowerCase()}`} v={wrS + "%"} bar={wrS} />
-        <Kp c="#a78bfa" l="Games" v={games.length} sm={`${gw}V – ${games.length - gw}D`} />
+        <Kp c="var(--lilac)" l="Games" v={games.length} sm={`${gw}V – ${games.length - gw}D`} />
         <Kp c={rc(wrG)} l="Winrate games" v={wrG + "%"} bar={wrG} />
       </Carousel>
       <div className="pp-card" style={{ marginBottom: 14 }}>

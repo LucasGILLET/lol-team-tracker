@@ -19,7 +19,7 @@ export const ZONES: { k: Zone; label: string; color: string }[] = [
   { k: "ourJg", label: "Sa jungle", color: "#199e70" },
   { k: "theirJg", label: "Jungle ennemie", color: "#d95926" },
   { k: "base", label: "Sa base", color: "#8b94b0" },
-  { k: "theirBase", label: "Base ennemie", color: "#ee5a68" },
+  { k: "theirBase", label: "Base ennemie", color: "#da6e71" },
 ];
 
 /** Coordonnées normalisées (0–1) vues de notre côté. */

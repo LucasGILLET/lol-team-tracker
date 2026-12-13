@@ -95,7 +95,7 @@ export function UserMenu({ extra, cur, mobileOnly = [] }: { extra: [Tab, string]
               {THEMES.map((t) => (
                 <button key={t.id} type="button" role="menuitemradio" aria-checked={t.id === theme} title={t.label} aria-label={t.label}
                   className={t.id === theme ? "on" : undefined} onClick={() => { setTheme(t.id); setTh(t.id); }}
-                  style={{ background: `linear-gradient(135deg, ${t.sw[0]} 0 50%, ${t.sw[1]} 50% 78%, ${t.sw[2]} 78%)` }} />
+                  style={{ background: `linear-gradient(135deg, ${t.sw[0]} 0 46%, ${t.sw[1]} 46% 70%, ${t.sw[2]} 70% 85%, ${t.sw[3]} 85%)` }} />
               ))}
             </div>
             <span>{THEMES.find((t) => t.id === theme)!.label}</span>

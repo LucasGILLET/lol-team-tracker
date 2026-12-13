@@ -7,9 +7,11 @@
 <script>
   // Palette choisie (menu du compte › Couleurs) appliquée avant tout affichage, écran de chargement compris.
   (function () {
-    var T = { douce: ["#15181f", "#dce0e8"], classique: ["#0e111a", "#e8ebf5"], crepuscule: ["#17131b", "#ede3e2"], foret: ["#0f1513", "#e0ebe5"], clair: ["#eef1f6", "#1c2230"] };
+    var T = { classique: ["#0e111a", "#e8ebf5"], hextech: ["#06131a", "#e2edf4"], amethyste: ["#120f1a", "#ece9f3"], braise: ["#16100d", "#efeae7"], clair: ["#f1f3f8", "#1b2130"] };
+    var R = { douce: "classique", foret: "hextech", crepuscule: "braise" };
     var t; try { t = localStorage.getItem("theme"); } catch (e) {}
-    if (!T[t]) t = "douce";
+    if (R[t]) t = R[t];
+    if (!T[t]) t = "classique";
     var d = document.documentElement;
     d.dataset.theme = t;
     d.style.setProperty("--boot-bg", T[t][0]); d.style.setProperty("--boot-fg", T[t][1]);

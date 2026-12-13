@@ -10,7 +10,7 @@ import type { Game } from "../lib/types";
 import { CH } from "../lib/chart";
 
 
-const BLUE = "#3d6df2", RED = "#e5484d";
+const BLUE = "var(--blue)", RED = "var(--red)";
 const k = (v: number) => (Math.abs(v) >= 1000 ? `${(Math.abs(v) / 1000).toFixed(1).replace(".", ",")} k` : String(Math.round(Math.abs(v))));
 const signed = (v: number) => (Math.round(v) === 0 ? "0" : (v > 0 ? "+" : "−") + k(v));
 

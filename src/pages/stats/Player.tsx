@@ -169,9 +169,9 @@ export function PlayerStats({ pid }: { pid: string }) {
       {tab === "apercu" && <>
       <Carousel className="pp-kpis" size="s" label="Chiffres clés">
         <div className="pp-k" style={css({ "--c": "var(--ac)" })}><span>KDA moyen</span><b><UiIcon name="kill" />{kdaAll}</b><small>{f1(K / n)} / {f1(D / n)} / {f1(A / n)}</small></div>
-        <div className="pp-k" style={css({ "--c": "#a78bfa" })}><span>Participation aux kills</span><b>{kpN == null ? "—" : kpN + "%"}</b>{kpN == null ? null : <div className="pp-bar"><i style={{ width: kpN + "%" }} /></div>}</div>
+        <div className="pp-k" style={css({ "--c": "var(--lilac)" })}><span>Participation aux kills</span><b>{kpN == null ? "—" : kpN + "%"}</b>{kpN == null ? null : <div className="pp-bar"><i style={{ width: kpN + "%" }} /></div>}</div>
         <div className="pp-k" style={css({ "--c": "var(--may)" })}><span>CS / min</span><b><UiIcon name="minion" />{cspm == null ? "—" : f1(cspm)}</b><small>{csAvg == null ? "Durée ou CS non saisis" : csAvg + " CS en moyenne"}</small></div>
-        <div className="pp-k clk" title="Voir le gold % et le gold par minute" style={css({ "--c": "#f0b44c" })} {...clk("gom")}>
+        <div className="pp-k clk" title="Voir le gold % et le gold par minute" style={css({ "--c": "var(--gold)" })} {...clk("gom")}>
           <span>Or moyen<em className="ghint">% / par min ›</em></span><b><UiIcon name="gold" />{gAvg == null ? "—" : nf(gAvg)}</b>
         </div>
         <div className="pp-k clk" title="Voir le détail à 15 et 25 min" style={css({ "--c": gdAvg == null ? "var(--mut)" : gdAvg >= 0 ? "var(--ok)" : "var(--ko)" })} {...clk("gdm")}>
@@ -182,9 +182,9 @@ export function PlayerStats({ pid }: { pid: string }) {
           <span>Solo kills<em className="ghint">kills / deaths ›</em></span><b>{sk ? <><UiIcon name="kill" />{f1(sk.v)}</> : "—"}</b>
           <small>{sk ? `moy. par game · ${sk.t} au total` : "Non saisi"}</small>
         </div>
-        {nBox("#e8743c", "Dégâts %", "dmg", dsh, (o) => f1(o.v) + "%", (o) => `de l’équipe · ${onG(o)}`, (o) => o.v)}
-        {nBox("#e8743c", "Dégâts / min", "dmg", dpm, (o) => nf(Math.round(o.v)), (o) => `par minute · ${onG(o)}`)}
-        <div className="pp-k clk" title="Voir wards posées, détruites et pinks" style={css({ "--c": "#2dd4bf" })} {...clk("vsm")}>
+        {nBox("var(--orange)", "Dégâts %", "dmg", dsh, (o) => f1(o.v) + "%", (o) => `de l’équipe · ${onG(o)}`, (o) => o.v)}
+        {nBox("var(--orange)", "Dégâts / min", "dmg", dpm, (o) => nf(Math.round(o.v)), (o) => `par minute · ${onG(o)}`)}
+        <div className="pp-k clk" title="Voir wards posées, détruites et pinks" style={css({ "--c": "var(--teal)" })} {...clk("vsm")}>
           <span>Score de vision<em className="ghint">wards ›</em></span><b>{vsA ? <><UiIcon name="eye" />{Math.round(vsA.v)}</> : "—"}</b>
           <small>{vsA ? `${vpm ? vpm.v.toFixed(2) + " / min · " : ""}${onG(vsA)}` : "Non saisi"}</small>
         </div>
@@ -193,18 +193,18 @@ export function PlayerStats({ pid }: { pid: string }) {
         {mBox("À 15 min", g15)}{mBox("À 25 min", g25)}
       </Modal>
       <Modal open={modal === "gom"} onClose={close} title="Or" sub={`${pl.name} · part d’or de l’équipe et or par minute`}>
-        {big("Gold %", "#f0b44c", "gold", gpc, (o) => f1(o.v) + "%", (o) => `de l’équipe · ${onG(o)}`)}
-        {big("Gold / min", "#f0b44c", "gold", gpm, (o) => nf(Math.round(o.v)), (o) => `par minute · ${onG(o)}`)}
+        {big("Gold %", "var(--gold)", "gold", gpc, (o) => f1(o.v) + "%", (o) => `de l’équipe · ${onG(o)}`)}
+        {big("Gold / min", "var(--gold)", "gold", gpm, (o) => nf(Math.round(o.v)), (o) => `par minute · ${onG(o)}`)}
       </Modal>
       <Modal open={modal === "skm"} onClose={close} title="Solo kills / deaths" sub={`${pl.name} · moyenne par game`}>
         {big("Solo kills", "var(--ok)", "kill", sk, (o) => f1(o.v), (o) => `moy. par game · ${o.t} au total`)}
         {big("Solo deaths", "var(--ko)", "death", sdv, (o) => f1(o.v), (o) => `moy. par game · ${o.t} au total`)}
       </Modal>
       <Modal open={modal === "vsm"} onClose={close} title="Vision" sub={`${pl.name} · moyenne par game`}>
-        {big("Pinks achetées", "#e879f9", "eye", cwA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
+        {big("Pinks achetées", "var(--pink)", "eye", cwA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
         {gapBox("Écart de pinks vs vis-à-vis", cdA, 1)}
-        {big("Wards posées", "#2dd4bf", "eye", wpA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
-        {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
+        {big("Wards posées", "var(--teal)", "eye", wpA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
+        {big("Wards détruites", "var(--gold)", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
       </Modal>
       <PhaseCard only={pid} />
       <div className="pp-card"><Radar pid={pid} name={pl.name} all={R} /></div>
@@ -320,7 +320,7 @@ function Radar({ name, all }: { pid: string; name: string; all: PlRow[] }) {
             </g>
           );
         })}
-        <polygon points={poly(base)} fill="rgba(170,180,255,.07)" stroke="#aab4ff" strokeWidth="1.6" strokeDasharray="5 4" />
+        <polygon points={poly(base)} style={{ fill: "color-mix(in srgb, var(--lilac) 7%, transparent)", stroke: "var(--lilac)" }} strokeWidth="1.6" strokeDasharray="5 4" />
         <polygon points={poly(sel)} style={{ fill: "color-mix(in srgb, var(--gold) 28%, transparent)", stroke: "var(--gold)" }} strokeWidth="2" strokeLinejoin="round" />
         {sel.map((v, i) => {
           if (v == null) return null;

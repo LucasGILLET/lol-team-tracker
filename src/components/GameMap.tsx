@@ -10,7 +10,7 @@ import { fT } from "../lib/format";
 import { MAP_H, MAP_W } from "../lib/position";
 import type { Game, Pick, Side } from "../lib/types";
 
-const BLUE = "#4f83ff", RED = "#ee5a68";
+const BLUE = "var(--blue)", RED = "var(--red)";
 const toXY = (x: number, y: number) => [(Math.min(MAP_W, Math.max(0, x)) / MAP_W) * 100, (1 - Math.min(MAP_H, Math.max(0, y)) / MAP_H) * 100];
 const sq = (c: string) => `https://ddragon.leagueoflegends.com/cdn/${ddVer()}/img/champion/${chId(c)}.png`;
 
