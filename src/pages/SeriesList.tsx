@@ -5,6 +5,7 @@ import { byDate, fd, fmtOf, pct, res, spch } from "../lib/format";
 import type { Series } from "../lib/types";
 import { Boards } from "../components/Board";
 import { Empty } from "../components/Empty";
+import { Badge } from "../components/Champ";
 
 export function EmptyScrims() {
   const { can, openDr } = useApp();
@@ -62,8 +63,10 @@ function GoalReview({ s }: { s: Series }) {
 }
 
 function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boolean; onToggle: (o: boolean) => void; tournoi?: boolean; game?: number }) {
-  const { can, openDr } = useApp();
+  const { S, can, openDr } = useApp();
   const r = res(s);
+  const last = s.games[s.games.length - 1];
+  const mvp = s.mvp && !s.mvp.startsWith("e:") ? S.players.find((p) => p.id === s.mvp)?.name : "";
   const [seen, setSeen] = useState(open);
   const ref = useRef<HTMLDetailsElement>(null);
   // Arrivée depuis l'historique d'un joueur : on fait défiler jusqu'à la série ciblée.
@@ -85,7 +88,16 @@ function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boo
         <PatchTag s={s} />
         <span className={r.win ? "W" : r.draw ? "" : "L"}>{r.w}–{r.l}</span>
         <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "V" : "D"}</i>)}</span>
+        <span className="sc-sp" />
+        {last?.picks.some((p) => p.champ) && (
+          <span className="sc-ch" title="Nos champions sur la dernière game">{last.picks.map((p, i) => (p.champ ? <Badge key={i} c={p.champ} /> : null))}</span>
+        )}
+        {mvp && <span className="sc-mvp" title="MVP du coach">★ {mvp}</span>}
+        {s.goal && <span className={`sc-goal g-${s.goalOk || "todo"}`} title={`Objectif : ${s.goal}${s.goalOk ? ` (${GOAL_OK.find((x) => x.k === s.goalOk)!.l.toLowerCase()})` : " (bilan à faire)"}`}>
+          {s.goalOk === "yes" ? "✓" : s.goalOk === "partial" ? "≈" : s.goalOk === "no" ? "✗" : "○"}
+        </span>}
         {can("coach") && <button onClick={(e) => { e.preventDefault(); openDr(tournoi ? "tournoi" : "scrim", s.id); }}>Modifier</button>}
+        <span className="sc-chev" aria-hidden="true">›</span>
       </summary>
       {s.goal ? <GoalReview s={s} /> : null}
       {s.notes ? <p className="mut">{s.notes}</p> : null}
@@ -117,22 +129,30 @@ function useOpenIds(focusId?: string) {
 export function Scrims({ focus }: { focus?: string }) {
   const { S, can, openDr } = useApp();
   const [filt, setFilt] = useState("");
+  const [rf, setRf] = useState<"" | "w" | "l">("");
   const fo = parseFocus(focus);
   const { isOpen, toggle } = useOpenIds(fo?.id);
-  const opps = [...new Set(S.scrims.map((s) => s.opp))].sort();
+  // Adversaires du plus affronté au moins affronté.
+  const cnt = new Map<string, number>();
+  S.scrims.forEach((s) => cnt.set(s.opp, (cnt.get(s.opp) || 0) + 1));
+  const opps = [...cnt.keys()].sort((a, b) => cnt.get(b)! - cnt.get(a)! || a.localeCompare(b));
   const f = opps.includes(filt) ? filt : "";
-  const list = S.scrims.filter((s) => !f || s.opp === f).sort((a, b) => byDate(b, a));
+  const list = S.scrims.filter((s) => (!f || s.opp === f) && (!rf || (rf === "w" ? res(s).win : !res(s).win && !res(s).draw))).sort((a, b) => byDate(b, a));
   return (
     <>
       <div className="bar2">
         <h1>Scrims</h1>
-        <select value={f} onChange={(e) => setFilt(e.target.value)}>
-          <option value="">Tous les adversaires</option>
-          {opps.map((o) => <option key={o}>{o}</option>)}
-        </select>
         {can("coach") && <button className="pri" onClick={() => openDr("scrim")}>+ Saisir un scrim</button>}
       </div>
-      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />) : <EmptyScrims />}
+      {S.scrims.length > 1 && (
+        <div className="chips-bar">
+          <Chips label="Résultat" value={rf} onChange={(v) => setRf(v as "" | "w" | "l")} options={[["", "Tous"], ["w", "Victoires"], ["l", "Défaites"]]} />
+          {opps.length > 1 && <Chips label="Adversaire" value={f} onChange={setFilt} options={[["", "Tous"], ...opps.map((o) => [o, `${o} · ${cnt.get(o)}`] as [string, string])]} />}
+        </div>
+      )}
+      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />)
+        : S.scrims.length ? <Empty small icon="scrims" title="Aucun scrim avec ces filtres" action={<button type="button" className="pri" onClick={() => { setFilt(""); setRf(""); }}>Voir tous les scrims</button>} />
+        : <EmptyScrims />}
       {list.length > 0 && list.length < 4 && can("coach") && <button type="button" className="add-more" onClick={() => openDr("scrim")}>+ Saisir le prochain scrim</button>}
     </>
   );
@@ -152,12 +172,9 @@ export function Tournois({ focus }: { focus?: string }) {
     <>
       <div className="bar2">
         <h1>Tournois / Ligue</h1>
-        <select value={fc} onChange={(e) => setFiltC(e.target.value)}>
-          <option value="">Toutes les compétitions</option>
-          {comps.map((o) => <option key={o}>{o}</option>)}
-        </select>
         {can("coach") && <button className="pri" onClick={() => openDr("tournoi")}>+ Saisir un match</button>}
       </div>
+      {comps.length > 1 && <div className="chips-bar"><Chips label="Compétition" value={fc} onChange={setFiltC} options={[["", "Toutes"], ...comps.map((c) => [c, c] as [string, string])]} /></div>}
       {T.length > 0 && (
         <div className="pp-kpis" style={{ marginBottom: 16 }}>
           {comps.map((c) => {
@@ -184,5 +201,17 @@ export function Tournois({ focus }: { focus?: string }) {
         </Empty>
       )}
     </>
+  );
+}
+
+/** Filtre en étiquettes : un clic pour choisir, l'étiquette active est remplie. */
+function Chips({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <div className="chips" role="radiogroup" aria-label={label}>
+      <span className="chips-l">{label}</span>
+      {options.map(([v, l]) => (
+        <button key={v || "_all"} type="button" role="radio" aria-checked={value === v} className={value === v ? "on" : undefined} onClick={() => onChange(v)}>{l}</button>
+      ))}
+    </div>
   );
 }

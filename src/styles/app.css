@@ -1524,3 +1524,32 @@ td.best, td b { font-weight: 600; }
 .empty2.e2-sm > b { font-size: 17px; }
 .pp-empty { flex-basis: 100%; margin-top: 14px; }
 .lnk-t { color: var(--ac); text-decoration: underline; cursor: pointer; }
+
+/* ------------------------------------------------------------------ Scrims / Tournois : lignes et filtres */
+/* Lignes neutres ; la victoire / défaite se lit au trait à gauche et au score (plus de fond doré / violet). */
+.sc2.sw:not([open]), .sc2.sl:not([open]) { background: var(--pn); border-color: var(--bd); box-shadow: inset 3px 0 0 var(--ok), 0 6px 20px rgba(0,0,0,.18); }
+.sc2.sl:not([open]) { box-shadow: inset 3px 0 0 var(--ko), 0 6px 20px rgba(0,0,0,.18); }
+.sc2 > summary .gp { flex: 0 0 auto; }
+.sc2 > summary > .sc-sp { flex: 1; }
+.sc2 > summary .sc-ch { display: flex; gap: 4px; }
+.sc2 > summary .sc-ch > * { width: 28px; height: 28px; border-radius: 7px; }
+.sc2 > summary > .sc-mvp { color: var(--gold); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.sc2 > summary > .sc-goal { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; font-size: 12px; font-weight: 700; border: 1px solid var(--bd); color: var(--mut); }
+.sc-goal.g-yes { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.sc-goal.g-partial { color: var(--may); border-color: color-mix(in srgb, var(--may) 50%, transparent); }
+.sc-goal.g-no { color: var(--ko); border-color: color-mix(in srgb, var(--ko) 50%, transparent); }
+.sc2 > summary > .sc-chev { color: var(--mut); font-size: 20px; line-height: 1; transition: transform .15s; }
+.sc2[open] > summary > .sc-chev { transform: rotate(90deg); }
+@media (max-width: 700px) {
+  .sc2 > summary .sc-ch { display: none; }
+  .sc2 > summary > .sc-mvp { display: none; }
+}
+/* Filtres en étiquettes */
+.chips-bar { display: flex; flex-direction: column; gap: 8px; margin: -4px 0 14px; }
+.chips { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.chips::-webkit-scrollbar { display: none; }
+.chips-l { flex: none; width: 92px; color: var(--mut); font-size: 12px; font-weight: 600; }
+.chips button { flex: none; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--mut); background: transparent; border: 1px solid var(--bd); white-space: nowrap; }
+.chips button:hover { color: var(--fg); border-color: var(--bd-hi); }
+.chips button.on { color: var(--on-ac); background: var(--ac); border-color: var(--ac); font-weight: 600; }
+@media (max-width: 520px) { .chips-l { width: auto; } }
