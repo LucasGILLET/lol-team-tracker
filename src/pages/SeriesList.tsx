@@ -132,12 +132,12 @@ export function Scrims({ focus }: { focus?: string }) {
   const [rf, setRf] = useState<"" | "w" | "l">("");
   const fo = parseFocus(focus);
   const { isOpen, toggle } = useOpenIds(fo?.id);
-  // Adversaires du plus affronté au moins affronté.
+  // Patchs du plus récent au plus ancien (un BO joué sur deux patchs compte pour les deux).
   const cnt = new Map<string, number>();
-  S.scrims.forEach((s) => cnt.set(s.opp, (cnt.get(s.opp) || 0) + 1));
-  const opps = [...cnt.keys()].sort((a, b) => cnt.get(b)! - cnt.get(a)! || a.localeCompare(b));
-  const f = opps.includes(filt) ? filt : "";
-  const list = S.scrims.filter((s) => (!f || s.opp === f) && (!rf || (rf === "w" ? res(s).win : !res(s).win && !res(s).draw))).sort((a, b) => byDate(b, a));
+  S.scrims.forEach((s) => spch(s).forEach((p) => cnt.set(p, (cnt.get(p) || 0) + 1)));
+  const patches = [...cnt.keys()].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const f = patches.includes(filt) ? filt : "";
+  const list = S.scrims.filter((s) => (!f || spch(s).includes(f)) && (!rf || (rf === "w" ? res(s).win : !res(s).win && !res(s).draw))).sort((a, b) => byDate(b, a));
   return (
     <>
       <div className="bar2">
@@ -147,7 +147,7 @@ export function Scrims({ focus }: { focus?: string }) {
       {S.scrims.length > 1 && (
         <div className="chips-bar">
           <Chips label="Résultat" value={rf} onChange={(v) => setRf(v as "" | "w" | "l")} options={[["", "Tous"], ["w", "Victoires"], ["l", "Défaites"]]} />
-          {opps.length > 1 && <Chips label="Adversaire" value={f} onChange={setFilt} options={[["", "Tous"], ...opps.map((o) => [o, `${o} · ${cnt.get(o)}`] as [string, string])]} />}
+          {patches.length > 1 && <Chips label="Patch" value={f} onChange={setFilt} options={[["", "Tous"], ...patches.map((p) => [p, `${p} · ${cnt.get(p)}`] as [string, string])]} />}
         </div>
       )}
       {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />)
