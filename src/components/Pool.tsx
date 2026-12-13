@@ -8,6 +8,7 @@ import { useApp } from "../lib/ctx";
 import { canonChamp, champById } from "../lib/dd";
 import { atRole, mergeProfiles, metaKey, type ChampStat, type Profile } from "../lib/prep";
 import { loadProfiles, peekProfiles, progText, type Progress } from "../lib/soloq";
+import { SkTiles } from "./Skeleton";
 import { ApiError } from "../lib/api";
 import { plRows } from "../lib/stats";
 import type { PoolEntry, PoolTier } from "../lib/types";
@@ -280,7 +281,7 @@ function RealPool({ pl, pool, solo, R, edit, busy, dnd, onSet }: {
   useTick();
   if (!pl.riotId || solo.state === "off") return null;
   const head = <h3 className="pool-rh">Pool réel en soloQ <span className="mut small">· 3 derniers mois, au poste {pl.role}</span></h3>;
-  if (solo.state === "idle" || (solo.state === "loading" && !solo.prog)) return <div className="pool-r">{head}<p className="mut small">Lecture des parties…</p></div>;
+  if (solo.state === "idle" || (solo.state === "loading" && !solo.prog)) return <div className="pool-r">{head}<SkTiles n={8} label="Lecture des parties" /></div>;
   if (solo.state === "err") return <div className="pool-r">{head}<p className="mut small">SoloQ indisponible : {solo.msg}</p></div>;
   if (solo.state !== "done" || !R || !solo.profile) {
     const p = solo.prog;

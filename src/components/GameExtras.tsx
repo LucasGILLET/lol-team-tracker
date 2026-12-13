@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { canonChamp, itemIcon, norm, runeIcon, spellIcon, useItemNames, useRunes, useRuneTrees, useSpells } from "../lib/dd";
 import type { GameEvent, Pick } from "../lib/types";
 import { Badge } from "./Champ";
+import { SkTiles } from "./Skeleton";
 
 const TRINKETS = new Set([3340, 3363, 3364, 3330]);
 // Sorts utilisés sur la Faille (les autres modes sont exclus de la liste).
@@ -94,7 +95,7 @@ function RunePicker({ value, onChange }: { value?: Pick["ru"]; onChange: (ru?: P
       {runes[id] ? <img src={runeIcon(runes[id].icon)} alt={runes[id].name} onError={hide} /> : null}
     </button>
   );
-  if (!treeIds.length) return <p className="mut small">Chargement des runes…</p>;
+  if (!treeIds.length) return <SkTiles n={6} size={34} label="Chargement des runes" />;
   return (
     <div className="rpk">
       <div className="rpk-c">

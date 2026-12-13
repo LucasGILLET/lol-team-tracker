@@ -13,6 +13,7 @@ import { logoUrl, TeamLogo } from "./components/TeamLogo";
 import { AuthScreen, ResetScreen } from "./pages/Auth";
 import { Home, PlanningPage } from "./pages/Home";
 import { Scrims, Tournois } from "./pages/SeriesList";
+import { SkPage } from "./components/Skeleton";
 // Pages chargées à la demande : l'ouverture de l'app ne télécharge que l'essentiel.
 const Stats = lazy(() => import("./pages/Stats").then((m) => ({ default: m.Stats })));
 const ImportPage = lazy(() => import("./pages/Import").then((m) => ({ default: m.ImportPage })));
@@ -208,7 +209,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
         </div>
       )}
       <main id="app">
-        <Suspense fallback={<div className="page-ld" role="status" aria-label="Chargement" />}>
+        <Suspense fallback={<SkPage />}>
         <div className="page" key={cur + (sub || "")}>
           {cur === "home" && <Home />}
           {cur === "planning" && <PlanningPage />}

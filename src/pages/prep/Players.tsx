@@ -8,6 +8,7 @@ import { champById } from "../../lib/dd";
 import { plRows } from "../../lib/stats";
 import { plural } from "../../lib/format";
 import { loadProfiles, progText, type Progress } from "../../lib/soloq";
+import { SkLines } from "../../components/Skeleton";
 import { mergeProfiles, rankLabel, rankValue, ROLE_OF, type Profile, type Rank } from "../../lib/prep";
 import { RoleIcon } from "../../components/icons";
 import { Badge } from "../../components/Champ";
@@ -91,7 +92,7 @@ function WeekCard({ ids, name }: { ids: string[]; name: string }) {
         <button type="button" className="upb" disabled={busy} onClick={() => void load(true)}>{busy ? "Lecture chez Riot…" : "Mettre à jour"}</button>
       </div>
       {busy && prog && <p className="mut small" role="status">{progText(prog)} · continue même si tu fermes l’appli</p>}
-      {p === undefined ? <p className="mut">Chargement…</p>
+      {p === undefined ? <SkLines n={4} />
         : !p ? <p className="mut">Parties pas encore lues chez Riot : clique sur « Mettre à jour » (ça continue même si tu fermes l’appli).</p>
         : (
           <>

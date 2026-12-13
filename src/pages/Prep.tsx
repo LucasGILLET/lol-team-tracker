@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { api } from "../lib/api";
 import { loadProfiles, type Progress } from "../lib/soloq";
+import { SkLines } from "../components/Skeleton";
 import { champById, champByKey, useDD } from "../lib/dd";
 import { fd, plural, res } from "../lib/format";
 import {
@@ -386,7 +387,7 @@ function MetaCard({ pro, index, scrimGames, onRefresh }: { pro: ProMeta | null |
       <div className="prep-meta">
         <div>
           <h3 className="prep-h3">Games pro</h3>
-          {pro === null ? <p className="mut">Chargement…</p> : pro === "err" || !pro.games ? <p className="mut">Méta pro indisponible pour le moment.</p> : (
+          {pro === null ? <SkLines n={4} label="Chargement de la méta pro" /> : pro === "err" || !pro.games ? <p className="mut">Méta pro indisponible pour le moment.</p> : (
             <>
               <table className="prep-mt">
                 <thead><tr><th scope="col">Champion</th><th scope="col" title="Pris ou banni">Présence</th><th scope="col">Pick</th><th scope="col">Ban</th><th scope="col">Victoires</th></tr></thead>
