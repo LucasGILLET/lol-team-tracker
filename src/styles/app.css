@@ -1553,3 +1553,13 @@ td.best, td b { font-weight: 600; }
 .chips button:hover { color: var(--fg); border-color: var(--bd-hi); }
 .chips button.on { color: var(--on-ac); background: var(--ac); border-color: var(--ac); font-weight: 600; }
 @media (max-width: 520px) { .chips-l { width: auto; } }
+
+/* ------------------------------------------------------------------ Comparer les joueurs : barres de fond */
+.pcmp td { --bar: color-mix(in srgb, var(--mut) 45%, transparent); padding-bottom: 10px; background-image: linear-gradient(var(--bar), var(--bar)); background-repeat: no-repeat; background-origin: content-box; background-clip: content-box; background-position: right bottom; background-size: calc(var(--w, 0) * 64px) 3px; }
+.pcmp td.best { --bar: var(--ok); font-weight: 600; }
+.pcmp td.pos { --bar: color-mix(in srgb, var(--ok) 70%, transparent); color: var(--ok); }
+.pcmp td.neg { --bar: color-mix(in srgb, var(--ko) 70%, transparent); color: var(--ko); }
+.pcmp td { min-width: 92px; }
+/* Le nom des stats reste visible quand on fait défiler le tableau sur le côté (téléphone) */
+.pcmp th[scope="row"], .pcmp thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--pn); box-shadow: 8px 0 8px -8px rgba(0,0,0,.35); }
+.pcmp tbody tr:hover > * { background-color: color-mix(in srgb, var(--ink) 3%, var(--pn)); }
