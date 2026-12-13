@@ -290,23 +290,23 @@ function Radar({ name, all }: { pid: string; name: string; all: PlRow[] }) {
       <div className="mut" style={{ fontSize: 12.5, marginBottom: 2 }}>{plural(rows.length, "game")} · {w}V – {rows.length - w}D</div>
       <svg viewBox="0 0 460 375" style={{ width: "100%", maxWidth: 460, margin: "0 auto", display: "block" }} role="img" aria-label={`Radar des performances de ${name}`}>
         {[0.25, 0.5, 0.75, 1].map((t) => (
-          <polygon key={t} points={RD_AX.map((_, i) => P(i, t).map((x) => x.toFixed(1)).join(",")).join(" ")} fill={t === 1 ? "rgba(255,255,255,.025)" : "none"} stroke="rgba(255,255,255,.11)" />
+          <polygon key={t} points={RD_AX.map((_, i) => P(i, t).map((x) => x.toFixed(1)).join(",")).join(" ")} style={{ fill: t === 1 ? "color-mix(in srgb, var(--ink) 2.5%, transparent)" : "none", stroke: "color-mix(in srgb, var(--ink) 11%, transparent)" }} />
         ))}
         {RD_AX.map((a, i) => {
           const [x, y] = P(i, 1), [lx, ly] = P(i, 1.2);
           return (
             <g key={a.l}>
-              <line x1={cx} y1={cy} x2={x.toFixed(1)} y2={y.toFixed(1)} stroke="rgba(255,255,255,.08)" />
-              <text x={lx.toFixed(1)} y={(ly + 4).toFixed(1)} textAnchor={lx > cx + 6 ? "start" : lx < cx - 6 ? "end" : "middle"} fontSize="12" fill={sel[i] == null ? "#5d6580" : "#8b94b0"}>{a.l}</text>
+              <line x1={cx} y1={cy} x2={x.toFixed(1)} y2={y.toFixed(1)} style={{ stroke: "color-mix(in srgb, var(--ink) 8%, transparent)" }} />
+              <text x={lx.toFixed(1)} y={(ly + 4).toFixed(1)} textAnchor={lx > cx + 6 ? "start" : lx < cx - 6 ? "end" : "middle"} fontSize="12" style={{ fill: "var(--mut)", opacity: sel[i] == null ? 0.6 : 1 }}>{a.l}</text>
             </g>
           );
         })}
         <polygon points={poly(base)} fill="rgba(170,180,255,.07)" stroke="#aab4ff" strokeWidth="1.6" strokeDasharray="5 4" />
-        <polygon points={poly(sel)} fill="rgba(245,197,66,.28)" stroke="#f5c542" strokeWidth="2" strokeLinejoin="round" />
+        <polygon points={poly(sel)} style={{ fill: "color-mix(in srgb, var(--gold) 28%, transparent)", stroke: "var(--gold)" }} strokeWidth="2" strokeLinejoin="round" />
         {sel.map((v, i) => {
           if (v == null) return null;
           const [x, y] = P(i, nr(v, RD_AX[i]));
-          return <circle key={i} cx={x.toFixed(1)} cy={y.toFixed(1)} r="3.2" fill="#f5c542"><title>{RD_AX[i].l} : {RD_AX[i].t(v)}</title></circle>;
+          return <circle key={i} cx={x.toFixed(1)} cy={y.toFixed(1)} r="3.2" style={{ fill: "var(--gold)" }}><title>{RD_AX[i].l} : {RD_AX[i].t(v)}</title></circle>;
         })}
       </svg>
     </>

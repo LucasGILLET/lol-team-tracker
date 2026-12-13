@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROLE_LABEL, useApp } from "../lib/ctx";
 import type { Tab } from "../lib/types";
 import { useInstall } from "../lib/install";
+import { currentTheme, setTheme, THEMES } from "../lib/theme";
 
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 const ICONS: Partial<Record<Tab, JSX.Element>> = {
@@ -64,6 +65,7 @@ export function UserMenu({ extra, cur, mobileOnly = [] }: { extra: [Tab, string]
   const { me, nav, openDr, logout, reload, toast } = useApp();
   const ins = useInstall();
   const [open, setOpen] = useState(false);
+  const [theme, setTh] = useState(currentTheme);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -87,6 +89,17 @@ export function UserMenu({ extra, cur, mobileOnly = [] }: { extra: [Tab, string]
           ))}
           <button role="menuitem" onClick={act(() => { void reload().then(() => toast("Données à jour.")); })}>{SYNC}Actualiser les données</button>
           <button role="menuitem" onClick={act(() => openDr("compte"))}>{ME}Mon compte</button>
+          <div className="umenu-th" role="group" aria-label="Couleurs de l’appli">
+            <small>Couleurs</small>
+            <div>
+              {THEMES.map((t) => (
+                <button key={t.id} type="button" role="menuitemradio" aria-checked={t.id === theme} title={t.label} aria-label={t.label}
+                  className={t.id === theme ? "on" : undefined} onClick={() => { setTheme(t.id); setTh(t.id); }}
+                  style={{ background: `linear-gradient(135deg, ${t.sw[0]} 0 50%, ${t.sw[1]} 50% 78%, ${t.sw[2]} 78%)` }} />
+              ))}
+            </div>
+            <span>{THEMES.find((t) => t.id === theme)!.label}</span>
+          </div>
           {ins.canPrompt && <button role="menuitem" className="umenu-ins" onClick={act(() => void ins.install())}>{DL}Installer l’application</button>}
           <button role="menuitem" className="umenu-out" onClick={act(() => void logout())}>{OUT}Se déconnecter</button>
         </div>

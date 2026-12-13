@@ -5,6 +5,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { listenInstall } from "./lib/install";
 import "./styles/v60.css";
 import "./styles/app.css";
+import "./styles/themes.css";
 
 // Installation de l'app : on garde la proposition du navigateur pour l'afficher sur un bouton.
 listenInstall();

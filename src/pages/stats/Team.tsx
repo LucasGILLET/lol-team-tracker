@@ -155,7 +155,7 @@ function WinrateChart({ S }: { S: TeamState }) {
         <div className="wr-box">
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block", touchAction: "pan-y" }}
           onPointerMove={near} onPointerDown={near} onPointerLeave={() => setHi(null)}>
-          <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4f83ff" stopOpacity=".32" /><stop offset="1" stopColor="#4f83ff" stopOpacity="0" /></linearGradient></defs>
+          <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopOpacity=".32" style={{ stopColor: "var(--ac)" }} /><stop offset="1" stopOpacity="0" style={{ stopColor: "var(--ac)" }} /></linearGradient></defs>
           {([[1, "100 %"], [0.5, "50 %"], [0, "0 %"]] as const).map(([r, l]) => (
             <g key={l}>
               <line x1={L} x2={W - R} y1={yy(r)} y2={yy(r)} stroke="var(--bd)" strokeDasharray={r === 0.5 ? "4 4" : undefined} />

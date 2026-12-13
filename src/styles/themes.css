@@ -1,0 +1,60 @@
+/*
+ * Palettes de couleurs, au choix de chacun (menu du compte › Couleurs, gardé sur l'appareil).
+ * Toute l'appli lit ces variables : pour ajouter une palette, copier un bloc et changer les valeurs.
+ * --ac : couleur principale (boutons, onglets actifs) · --on-ac : texte posé dessus
+ * --ok / --ko / --may : victoire / défaite / à confirmer · --gold / --vio : décor (halos, motif hextech)
+ * --ink : base des voiles et reflets (blanc sur fond sombre, encre sur fond clair)
+ * --deep / --bgp : fonds plus profonds (vignettes, pages Scrims) · --hex-op / --splash-op : force du décor
+ */
+
+/* Classique : la palette d'origine (aussi celle utilisée si aucune n'est choisie). */
+:root, :root[data-theme="classique"] {
+  --bg: #0e111a; --pn: #151a28; --pn2: #1c2233; --bd: #283049; --bd-hi: #3b4669;
+  --fg: #e8ebf5; --mut: #8b94b0; --ink: #fff; --deep: #0b0e16; --bgp: #080b12;
+  --ac: #4f83ff; --ac-hi: #6b97ff; --ac-lo: #3057d6; --on-ac: #fff;
+  --ok: #2fbf8a; --ko: #ee5a68; --may: #f0b44c; --gold: #f5c542; --vio: #a855f7;
+  --hex-op: .06; --splash-op: .13;
+  color-scheme: dark;
+}
+
+/* Douce : la nouvelle palette par défaut. Contrastes et couleurs adoucis, décor plus discret. */
+:root[data-theme="douce"] {
+  --bg: #15181f; --pn: #1b1f28; --pn2: #222632; --bd: #2d3240; --bd-hi: #3c4354;
+  --fg: #dce0e8; --mut: #9097a6; --ink: #fff; --deep: #11141a; --bgp: #12151b;
+  --ac: #7f9fe3; --ac-hi: #9ab4ea; --ac-lo: #6684c9; --on-ac: #10151f;
+  --ok: #63b597; --ko: #d6808a; --may: #d6b06c; --gold: #cfb675; --vio: #9a86c4;
+  --hex-op: .03; --splash-op: .08;
+  color-scheme: dark;
+}
+
+/* Crépuscule : sombre et chaud, corail et prune. */
+:root[data-theme="crepuscule"] {
+  --bg: #17131b; --pn: #1e1923; --pn2: #262029; --bd: #362d3b; --bd-hi: #4a3e50;
+  --fg: #ede3e2; --mut: #a3949d; --ink: #fff; --deep: #120f15; --bgp: #131016;
+  --ac: #e3956f; --ac-hi: #efb093; --ac-lo: #c97653; --on-ac: #1d1210;
+  --ok: #79bf98; --ko: #e57c7c; --may: #e8bb6a; --gold: #e8bb6a; --vio: #c07fae;
+  --hex-op: .04; --splash-op: .1;
+  color-scheme: dark;
+}
+
+/* Forêt : sombre et vert, sarcelle et mousse. */
+:root[data-theme="foret"] {
+  --bg: #0f1513; --pn: #151d1a; --pn2: #1b2521; --bd: #283631; --bd-hi: #39493f;
+  --fg: #e0ebe5; --mut: #8ba198; --ink: #fff; --deep: #0c110f; --bgp: #0d1210;
+  --ac: #4fb79c; --ac-hi: #7accb6; --ac-lo: #36967d; --on-ac: #0b1714;
+  --ok: #86c77f; --ko: #e07b6f; --may: #d9b65e; --gold: #cdbb6b; --vio: #5fa5b8;
+  --hex-op: .04; --splash-op: .1;
+  color-scheme: dark;
+}
+
+/* Clair : fond clair, pour le jour ou une pièce éclairée. */
+:root[data-theme="clair"] {
+  --bg: #eef1f6; --pn: #fff; --pn2: #f5f7fb; --bd: #d9dee8; --bd-hi: #c2c9d8;
+  --fg: #1c2230; --mut: #5d667a; --ink: #1a2233; --deep: #e4e8f0; --bgp: #e9edf3;
+  --ac: #3d67d6; --ac-hi: #5b82e6; --ac-lo: #2d52b8; --on-ac: #fff;
+  --ok: #1d936a; --ko: #cf4457; --may: #a8770f; --gold: #b38716; --vio: #7d52c4;
+  --hex-op: .05; --splash-op: .06;
+  color-scheme: light;
+}
+/* Sur fond clair, les ombres très noires et l'en-tête translucide sombre seraient trop durs. */
+:root[data-theme="clair"] .card, :root[data-theme="clair"] .umenu-p { box-shadow: 0 1px 2px rgba(20, 30, 50, .06), 0 6px 20px rgba(20, 30, 50, .06); }

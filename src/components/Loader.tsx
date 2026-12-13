@@ -10,7 +10,7 @@ export function Loader({ label = "Chargement" }: { label?: string }) {
       <svg className="boot-hex" viewBox="0 0 100 100" aria-hidden="true">
         <defs>
           <linearGradient id="bootBg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#6b97ff" /><stop offset=".55" stopColor="#4f83ff" /><stop offset="1" stopColor="#3057d6" />
+            <stop offset="0" style={{ stopColor: "var(--ac-hi)" }} /><stop offset=".55" style={{ stopColor: "var(--ac)" }} /><stop offset="1" style={{ stopColor: "var(--ac-lo)" }} />
           </linearGradient>
         </defs>
         <path className="bh-core" d="M50 12 82.9 31v38L50 88 17.1 69V31z" />
