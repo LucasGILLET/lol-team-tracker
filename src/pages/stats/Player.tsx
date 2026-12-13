@@ -13,6 +13,7 @@ import { Carousel } from "../../components/Carousel";
 import { PoolCard, SYNC_IC, useSoloQ, useTick, type Solo } from "../../components/Pool";
 import { progText } from "../../lib/soloq";
 import { PlayerObjectives } from "../../components/CoachObjectives";
+import { ContextNotes } from "../../components/Notes";
 import { css, PhaseCard, rc, WrBar } from "./common";
 
 // ------------------------------------------------------------------ profil joueur
@@ -169,6 +170,7 @@ export function PlayerStats({ pid }: { pid: string }) {
       </div>
       {tab === "apercu" && <>
       <PlayerObjectives pid={pl.id} />
+      <ContextNotes card ctx={{ player: pl.id }} title={`Notes sur ${pl.name}`} hint="Aucune note sur ce joueur." />
       <Carousel className="pp-kpis" size="s" label="Chiffres clés">
         <div className="pp-k" style={css({ "--c": "var(--ac)" })}><span>KDA moyen</span><b><UiIcon name="kill" />{kdaAll}</b><small>{f1(K / n)} / {f1(D / n)} / {f1(A / n)}</small></div>
         <div className="pp-k" style={css({ "--c": "var(--lilac)" })}><span>Participation aux kills</span><b>{kpN == null ? "—" : kpN + "%"}</b>{kpN == null ? null : <div className="pp-bar"><i style={{ width: kpN + "%" }} /></div>}</div>

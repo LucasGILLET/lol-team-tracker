@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../lib/ctx";
+import { ContextNotes } from "../components/Notes";
 import { api } from "../lib/api";
 import { loadProfiles, type Progress } from "../lib/soloq";
 import { SkLines } from "../components/Skeleton";
@@ -72,9 +73,11 @@ export function Prep({ sub }: { sub?: string }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const upcoming = S.planned.filter((p) => p.date >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const [planId, setPlanId] = useState(plan?.id || "");
   const pickPlan = (id: string) => {
     const p = S.planned.find((x) => x.id === id);
     if (!p) return;
+    setPlanId(p.id);
     setOpp(p.opp);
     if (p.opgg) setTheirs(p.opgg);
   };
@@ -163,6 +166,10 @@ export function Prep({ sub }: { sub?: string }) {
           </div>
         )}
       </section>
+      {planId && S.planned.some((p) => p.id === planId) && (
+        <section className="card"><ContextNotes ctx={{ planned: planId }} title={`Notes pour ${S.planned.find((p) => p.id === planId)!.opp || "ce scrim"}`}
+          hint="Aucune note pour ce scrim. Prépare ici ce que tu veux dire à l’équipe : plan de draft, points d’attention, rôles…" /></section>
+      )}
       {data && <Result data={data} roster={roster} meta={meta.index} busy={!!busy} onUpdate={() => void run(data)} onRoles={(roles) => {
         const n = { ...data, roles };
         setData(n);

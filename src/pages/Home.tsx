@@ -1,6 +1,7 @@
 /** Aperçu : bandeau d'équipe, planning en bref, derniers résultats. Onglet Planning : la semaine complète. */
 import { useEffect, useState } from "react";
 import { useApp } from "../lib/ctx";
+import { CoachNotesCard } from "../components/Notes";
 import { byDate, DAYS, fd, isoD, plural, res, shD, SLOTS } from "../lib/format";
 import { chId } from "../lib/dd";
 import type { Planned } from "../lib/types";
@@ -21,7 +22,7 @@ function Kt({ c, l, v, sm }: { c: string; l: string; v: string; sm: string }) {
 }
 
 export function Home() {
-  const { S, roster, nav } = useApp();
+  const { S, roster, nav, can } = useApp();
   const G = [...S.scrims].sort(byDate).flatMap((s) => s.games.map((g) => ({ ...g, s })));
   const w = G.filter((g) => g.win).length;
   const agg: Record<string, { n: number; w: number }> = {};
@@ -79,6 +80,7 @@ export function Home() {
         </div>
       </section>
       <section className="pz"><Poster compact /></section>
+      {!can("coach") && <CoachNotesCard />}
       <div className="hb-row">
         <SoloWeek />
         <ChampsNow />

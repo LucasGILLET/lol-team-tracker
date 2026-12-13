@@ -191,6 +191,24 @@ create table if not exists objectives (
 -- Ce que le coach considère comme « en forme » / « en difficulté » / « inactif » (seuils, voir src/lib/coach.ts).
 alter table team add column if not exists form_cfg jsonb;
 
+-- Notes (coach et joueurs). Visibilité : privée (l'auteur seul), staff (coachs et admins), équipe (tout le monde),
+-- joueurs choisis (shared : ids des joueurs, plus le staff). Liens facultatifs (série et game, moment de la game,
+-- scrim planifié, joueur), étiquettes libres, état pour le staff : à revoir en équipe (todo), vu en équipe (seen), traité (done).
+-- Filtrée par le serveur selon qui demande : une note privée n'est jamais envoyée à quelqu'un d'autre que son auteur.
+create table if not exists notes (
+  id         text primary key,
+  author     uuid references members(id) on delete set null,
+  body       text not null,
+  vis        text not null check (vis in ('private', 'staff', 'team', 'players')),
+  shared     jsonb not null default '[]',
+  links      jsonb not null default '{}',
+  tags       jsonb not null default '[]',
+  status     text not null default '' check (status in ('', 'todo', 'seen', 'done')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists notes_created_idx on notes (created_at desc);
+
 create table if not exists availability (
   player_id text not null references players(id) on delete cascade,
   slot      text not null,

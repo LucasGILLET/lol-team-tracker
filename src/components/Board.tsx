@@ -13,6 +13,7 @@ import { RunePage } from "./RunePage";
 import { DraftView } from "./Draft";
 import { GameMap } from "./GameMap";
 import { GameReview } from "./Review";
+import { ContextNotes, useCtxCount } from "./Notes";
 import { GoldLeadChart } from "./GoldLead";
 import { goldLead } from "../lib/gold";
 import { PlayerGameDetail } from "./PlayerGame";
@@ -158,12 +159,14 @@ const SEC_KEY = "game-section";
 function GameSections({ s, i }: { s: Series; i: number }) {
   const { S, can } = useApp();
   const g = s.games[i];
+  const nNotes = useCtxCount({ series: s.id, game: i });
   const secs = [
     { k: "draft", l: "Draft", ok: !!g.draft || can("coach"), el: <DraftView s={s} gi={i} team={S.team} /> },
     { k: "flow", l: "Déroulé", ok: !!g.events?.length, el: <GameFlow g={g} team={S.team} opp={s.opp} /> },
     { k: "gold", l: "Or", ok: !!goldLead(g), el: <GoldLeadChart g={g} team={S.team} opp={s.opp} /> },
     { k: "map", l: "Carte", ok: [...g.picks, ...(g.epicks || [])].some((p) => p.pos?.length), el: <GameMap g={g} team={S.team} opp={s.opp} /> },
     { k: "review", l: g.review?.notes?.length ? `Revue (${g.review.notes.length})` : "Revue", ok: !!g.review?.vod || !!g.review?.notes?.length || can("coach"), el: <GameReview s={s} gi={i} /> },
+    { k: "notes", l: nNotes ? `Notes (${nNotes})` : "Notes", ok: true, el: <div className="flow"><ContextNotes ctx={{ series: s.id, game: i }} title={`Notes sur la game ${i + 1}`} hint="Aucune note sur cette game. Ajoute un point à revoir, avec le moment de la game si tu l’as." /></div> },
     { k: "share", l: "Répartition", ok: Object.keys(goldShareByPhase(g)).length > 0 || Object.keys(kpByPhase(g)).length > 0, el: <TeamShare g={g} /> },
   ].filter((x) => x.ok);
   const [cur, setCur] = useState(() => localStorage.getItem(SEC_KEY) || "flow");

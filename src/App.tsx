@@ -14,11 +14,14 @@ import { AuthScreen, ResetScreen } from "./pages/Auth";
 import { Home, PlanningPage } from "./pages/Home";
 import { Scrims, Tournois } from "./pages/SeriesList";
 import { SkPage } from "./components/Skeleton";
+import { clearPad, NoteHost, NotesPage } from "./components/Notes";
+import { openNote, resetNotes, type NoteDraft } from "./lib/notes";
 // Pages chargées à la demande : l'ouverture de l'app ne télécharge que l'essentiel.
 const Stats = lazy(() => import("./pages/Stats").then((m) => ({ default: m.Stats })));
 const ImportPage = lazy(() => import("./pages/Import").then((m) => ({ default: m.ImportPage })));
 const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
 const Coach = lazy(() => import("./pages/Coach").then((m) => ({ default: m.Coach })));
+
 
 interface Session { me: Me | null; setupNeeded: boolean }
 
@@ -46,7 +49,8 @@ export function App() {
   const resetToken = new URLSearchParams(location.search).get("reset");
   if (resetToken) return <ResetScreen token={resetToken} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
   if (!session.me) return <AuthScreen setupNeeded={session.setupNeeded} onAuth={(me) => setSession({ me, setupNeeded: false })} />;
-  return <Shell me={session.me} onLogout={() => { void clearSnapshot(); setSession({ me: null, setupNeeded: false }); }} />;
+  // Déconnexion : les notes gardées en mémoire et le brouillon de note sont oubliés (un autre compte ne doit pas les voir).
+  return <Shell me={session.me} onLogout={() => { void clearSnapshot(); resetNotes(); clearPad(); setSession({ me: null, setupNeeded: false }); }} />;
 }
 
 /** Remplace (ou ajoute) une série dans l'état, à sa place dans l'ordre des dates. */
@@ -56,7 +60,20 @@ function withSeries(st: TeamState, s: Series): TeamState {
   return s.kind === "tournoi" ? { ...st, scrims: drop(st.scrims), tournois: put(st.tournois) } : { ...st, scrims: put(st.scrims), tournois: drop(st.tournois) };
 }
 
-const TAB_LIST: Tab[] = ["home", "planning", "scrims", "tournois", "stats", "coach", "import", "admin"];
+/** Liens d'une nouvelle note d'après la page ouverte : une game (/scrims/<série>:<game>), un joueur (/stats/<joueur>), un scrim prévu (/coach/<id>). */
+function noteInit(tab: Tab, sub: string | undefined, S: TeamState): Partial<NoteDraft> | undefined {
+  if (!sub) return undefined;
+  if (tab === "scrims" || tab === "tournois") {
+    const k = sub.lastIndexOf(":");
+    const id = k > 0 ? sub.slice(0, k) : sub;
+    return [...S.scrims, ...S.tournois].some((s) => s.id === id) ? { links: { series: id, game: k > 0 ? Number(sub.slice(k + 1)) || 0 : 0 } } : undefined;
+  }
+  if (tab === "stats" && S.players.some((p) => p.id === sub)) return { links: { player: sub } };
+  if (tab === "coach" && S.planned.some((p) => p.id === sub)) return { links: { planned: sub } };
+  return undefined;
+}
+
+const TAB_LIST: Tab[] = ["home", "planning", "scrims", "tournois", "stats", "notes", "coach", "import", "admin"];
 
 /** Page courante d'après l'adresse : /planning, /stats/<joueur>, /scrims/<série>:<game>… (l'Aperçu est à la racine /). */
 const parsePath = (): { tab: Tab; sub?: string } => {
@@ -177,6 +194,8 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
   }, [logoV]);
   // Écrans de connexion : pas d'illustration de fond (la classe est retirée quand on quitte l'app).
   useEffect(() => () => { document.body.classList.remove("tb-scrim", "tb-pl"); }, []);
+  // Le staff a ses notes dans l'espace coach.
+  useEffect(() => { if (tab === "notes" && can("coach")) nav("coach", sub ? "notes:" + sub : "notes"); }, [tab, sub, can, nav]);
   useEffect(() => {
     document.body.classList.toggle("dro", dr.open);
     if (!dr.open) return;
@@ -191,6 +210,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
 
   const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
   if (can("coach")) TABS.push(["coach", "Coach"], ["import", "Importer"]);
+  else TABS.push(["notes", "Notes"]);
   if (can("admin")) TABS.push(["admin", "Admin"]);
   const cur: Tab = TABS.some(([k]) => k === tab) ? tab : "home";
 
@@ -204,7 +224,8 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
         {can("coach")
           ? <button className="pri" onClick={() => ctx.openDr()}>+ Saisir</button>
           : <button className="pri" onClick={() => ctx.openDr("dispos")}>Mes dispos</button>}
-        <UserMenu extra={TABS.slice(5)} cur={cur} mobileOnly={["coach"]} />
+        {!offlineAt && <button type="button" className="nt-quick" onClick={() => openNote({ ...noteInit(cur, sub, S), reuse: true })} title="Nouvelle note (liée à la page ouverte)" aria-label="Nouvelle note"><NavIcon tab="notes" /><span>Note</span></button>}
+        <UserMenu extra={TABS.slice(5)} cur={cur} mobileOnly={["coach", "notes"]} />
       </header>
       {offlineAt && (
         <div className="offl" role="status">
@@ -221,12 +242,14 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
           {cur === "tournois" && <Tournois focus={sub} />}
           {cur === "stats" && <Stats sub={sub} />}
           {cur === "coach" && <Coach sub={sub} />}
+          {cur === "notes" && <NotesPage initial={sub} />}
           {cur === "import" && <ImportPage />}
           {cur === "admin" && <Admin />}
         </div>
         </Suspense>
       </main>
       <TabBar tabs={TABS.slice(0, 5)} cur={cur} />
+      <NoteHost />
       <Drawer open={dr.open} tab={dr.tab} editId={dr.editId} onTab={(t) => setDr({ ...dr, tab: t, editId: null })}
         onClose={() => setDr({ ...dr, open: false, editId: null })} />
       {toastMsg && <div key={toastMsg.id} className={`toast ${toastMsg.kind}`} role="status">{toastMsg.msg}</div>}

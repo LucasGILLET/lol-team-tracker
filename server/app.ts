@@ -350,6 +350,86 @@ route("PUT", "/api/team/form", "coach", async ({ req }) => {
   return json({ ok: true });
 });
 
+// --- notes : visibilité et droits vérifiés ici (une note privée ne quitte jamais le serveur pour un autre que son auteur)
+type NoteRow = { id: string; author: string | null; body: string; vis: string; shared: string[]; links: Record<string, unknown>; tags: string[];
+  status: string; created_at: string; updated_at: string; author_name: string | null; author_role: string | null };
+const isStaff = (me: Member) => atLeast(me, "coach");
+/** Peut lire : l'auteur ; le staff pour tout sauf le privé ; un joueur pour « équipe » et les notes partagées avec lui. */
+const canRead = (me: Member, n: Pick<NoteRow, "author" | "vis" | "shared">) =>
+  n.author === me.id || (n.vis !== "private" && (isStaff(me) || n.vis === "team" || (n.vis === "players" && !!me.player_id && n.shared.includes(me.player_id))));
+/** Peut modifier : l'auteur ; le staff pour une note qui n'est pas privée. */
+const canEdit = (me: Member, n: Pick<NoteRow, "author" | "vis">) => n.author === me.id || (n.vis !== "private" && isStaff(me));
+const noteOut = (me: Member, n: NoteRow) => ({
+  id: n.id, body: n.body, vis: n.vis, shared: n.shared, links: n.links, tags: n.tags, status: n.status,
+  author: n.author, authorName: n.author_name || "Ancien membre", authorStaff: n.author_role === "coach" || n.author_role === "admin",
+  createdAt: new Date(n.created_at).toISOString(), updatedAt: new Date(n.updated_at).toISOString(),
+  mine: n.author === me.id, canEdit: canEdit(me, n),
+});
+const NOTE_SEL = `select n.*, m.name as author_name, m.role as author_role from notes n left join members m on m.id = n.author`;
+
+route("GET", "/api/notes", "player", async ({ me }) => {
+  const rows = await (await db()).query<NoteRow>(
+    `${NOTE_SEL} where n.author = $1 or (n.vis <> 'private' and ($2 or n.vis = 'team' or (n.vis = 'players' and $3::text is not null and n.shared ? $3::text)))
+     order by n.created_at desc limit 2000`, [me.id, isStaff(me), me.player_id]);
+  return json({ notes: rows.map((n) => noteOut(me, n)) });
+});
+
+const NoteZ = z.object({
+  id: z.string().max(60).optional(),
+  body: z.string().trim().min(1, "La note est vide.").max(5000),
+  vis: z.enum(["private", "staff", "team", "players"]),
+  shared: z.array(z.string().max(40)).max(20).default([]),
+  links: z.object({
+    series: z.string().max(80).optional(),
+    game: z.number().int().min(0).max(9).optional(),
+    at: z.number().int().min(0).max(36000).optional(),
+    planned: z.string().max(80).optional(),
+    player: z.string().max(40).optional(),
+  }).default({}),
+  tags: z.array(z.string().trim().min(1).max(30)).max(10).default([]),
+  status: z.enum(["", "todo", "seen", "done"]).default(""),
+});
+
+route("PUT", "/api/notes", "player", async ({ req, me }) => {
+  const c = await body(req, NoteZ);
+  const d = await db();
+  const players = new Set((await d.query<{ id: string }>("select id from players")).map((r) => r.id));
+  const shared = c.vis === "players" ? [...new Set(c.shared)].filter((p) => players.has(p)) : [];
+  if (c.vis === "players" && !shared.length) throw new HttpError(400, "Choisis au moins un joueur avec qui partager la note.");
+  const links = { ...c.links };
+  if (links.player && !players.has(links.player)) delete links.player;
+  if (!links.series) { delete links.game; delete links.at; }
+  const tags = [...new Set(c.tags.map((t) => t.toLowerCase()))];
+  // L'état « à revoir en équipe » est un outil du staff.
+  let status = isStaff(me) ? c.status : "";
+  let id = c.id;
+  if (id) {
+    const [old] = await d.query<NoteRow>("select * from notes where id = $1", [id]);
+    if (!old || !canRead(me, old)) throw new HttpError(404, "Note introuvable.");
+    if (!canEdit(me, old)) throw new HttpError(403, "Tu ne peux pas modifier cette note.");
+    // Une note du staff rendue privée par quelqu'un d'autre que son auteur disparaîtrait pour lui-même.
+    if (old.author !== me.id && c.vis === "private") throw new HttpError(400, "Seul l'auteur peut rendre une note privée.");
+    if (!isStaff(me)) status = old.status as typeof status;
+    await d.query(`update notes set body = $2, vis = $3, shared = $4, links = $5, tags = $6, status = $7, updated_at = now() where id = $1`,
+      [id, c.body, c.vis, JSON.stringify(shared), JSON.stringify(links), JSON.stringify(tags), status]);
+  } else {
+    id = crypto.randomUUID();
+    await d.query(`insert into notes (id, author, body, vis, shared, links, tags, status) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, me.id, c.body, c.vis, JSON.stringify(shared), JSON.stringify(links), JSON.stringify(tags), status]);
+  }
+  const [n] = await d.query<NoteRow>(`${NOTE_SEL} where n.id = $1`, [id]);
+  return json({ note: noteOut(me, n) });
+});
+
+route("DELETE", "/api/notes/:id", "player", async ({ p, me }) => {
+  const d = await db();
+  const [old] = await d.query<NoteRow>("select * from notes where id = $1", [p.id]);
+  if (!old || !canRead(me, old)) throw new HttpError(404, "Note introuvable.");
+  if (!canEdit(me, old)) throw new HttpError(403, "Tu ne peux pas supprimer cette note.");
+  await d.query("delete from notes where id = $1", [p.id]);
+  return json({ ok: true });
+});
+
 // --- préparation d'un scrim : profil récent des joueurs (API Riot), par étapes
 route("POST", "/api/prep/step", "player", async ({ req }) => {
   const c = await body(req, z.object({
@@ -714,6 +794,8 @@ route("GET", "/api/backup", "admin", async () => {
   const [team] = await d.query("select name, region, logo, logo_v, form_cfg from team where id = 1");
   const tables: Record<string, unknown[]> = {};
   for (const t of BACKUP_TABLES) tables[t] = await d.query(`select * from ${t}`);
+  // Notes : sans les notes privées (elles restent à leur auteur, même pour un admin).
+  tables.notes = await d.query("select * from notes where vis <> 'private'");
   const date = new Date().toISOString().slice(0, 10);
   return json({ app: "lol-team-tracker", version: 1, createdAt: new Date().toISOString(), team, tables }, 200, {
     "content-disposition": `attachment; filename="sauvegarde-equipe-${date}.json"`,
@@ -733,6 +815,7 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
       availability: z.array(z.record(z.unknown())).max(50000),
       // Absent des sauvegardes faites avant l'espace coach.
       objectives: z.array(z.record(z.unknown())).max(5000).default([]),
+      notes: z.array(z.record(z.unknown())).max(20000).optional(),
     }),
   }));
   const t = c.tables;
@@ -746,6 +829,8 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
     ["delete from series", []],
     ["delete from planned", []],
     ["delete from objectives", []],
+    // Les notes privées ne sont pas dans la sauvegarde : elles sont gardées. Une sauvegarde d'avant les notes n'y touche pas.
+    ...(t.notes ? [["delete from notes where vis <> 'private'", []] as Stmt] : []),
     [`insert into players (id, name, role, riot_id, sort, active)
       select id, name, role, riot_id, sort, active from jsonb_populate_recordset(null::players, $1::jsonb)
       on conflict (id) do update set name = excluded.name, role = excluded.role, riot_id = excluded.riot_id, sort = excluded.sort, active = excluded.active`, [j(t.players)]],
@@ -755,6 +840,10 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
     ["insert into planned select * from jsonb_populate_recordset(null::planned, $1::jsonb)", [j(t.planned)]],
     ["insert into objectives select * from jsonb_populate_recordset(null::objectives, $1::jsonb) o where o.target = 'team' or exists (select 1 from players p where p.id = o.target)",
       [j(t.objectives.map((r) => ({ ...r, created_by: null })))]],
+    // Auteur qui n'existe plus sur ce site : la note reste, sans auteur.
+    ...(t.notes ? [[`insert into notes (id, author, body, vis, shared, links, tags, status, created_at, updated_at)
+      select x.id, case when exists (select 1 from members m where m.id = x.author) then x.author end, x.body, x.vis, x.shared, x.links, x.tags, x.status, x.created_at, x.updated_at
+      from jsonb_populate_recordset(null::notes, $1::jsonb) x where x.vis <> 'private' on conflict (id) do nothing`, [j(t.notes)]] as Stmt] : []),
     [`insert into availability select a.* from jsonb_populate_recordset(null::availability, $1::jsonb) a
       where exists (select 1 from players p where p.id = a.player_id)`, [j(t.availability)]],
   ];

@@ -144,6 +144,67 @@ describe("espace coach", () => {
   });
 });
 
+describe("notes", () => {
+  /** Crée un compte (joueur ou coach) par invitation et renvoie son cookie de session. */
+  async function member(role: "player" | "coach", email: string, playerId?: string) {
+    const inv = await call("POST", "/api/invites", { role, playerId: playerId ?? null });
+    const r = await call("POST", `/api/invites/${inv.data.token}/accept`, { name: email.split("@")[0], email, password: "motdepasse-test" });
+    expect(r.status).toBeLessThan(300);
+    const l = await call("POST", "/api/login", { email, password: "motdepasse-test" });
+    return l.set!.split(";")[0];
+  }
+  async function as<T>(c: string, f: () => Promise<T>) { const saved = cookie; cookie = c; try { return await f(); } finally { cookie = saved; } }
+  const bodies = async () => ((await call("GET", "/api/notes")).data.notes as { body: string }[]).map((n) => n.body).sort();
+
+  it("ne montre à chacun que ce qu'il a le droit de voir", async () => {
+    const st = (await call("GET", "/api/state")).data;
+    const [p0, p1] = st.players.map((p: { id: string }) => p.id);
+    const admin = cookie;
+    const j0 = await member("player", "j0@test.local", p0);
+    const j1 = await member("player", "j1@test.local", p1);
+    const coach = await member("coach", "coach@test.local");
+    expect((await call("PUT", "/api/notes", { body: "privée admin", vis: "private" })).status).toBe(200);
+    expect((await call("PUT", "/api/notes", { body: "staff", vis: "staff", status: "todo", tags: ["Draft", "draft"] })).status).toBe(200);
+    expect((await call("PUT", "/api/notes", { body: "équipe", vis: "team", links: { series: "x", game: 1, at: 750 } })).status).toBe(200);
+    expect((await call("PUT", "/api/notes", { body: "pour j0", vis: "players", shared: [p0] })).status).toBe(200);
+    expect((await call("PUT", "/api/notes", { body: "vide", vis: "players", shared: [] })).status).toBe(400);
+    await as(j1, async () => { expect((await call("PUT", "/api/notes", { body: "privée j1", vis: "private", status: "todo" })).status).toBe(200); });
+
+    expect(await bodies()).toEqual(["pour j0", "privée admin", "staff", "équipe"].sort());
+    expect(await as(coach, bodies)).toEqual(["pour j0", "staff", "équipe"].sort());
+    expect(await as(j0, bodies)).toEqual(["pour j0", "équipe"].sort());
+    expect(await as(j1, bodies)).toEqual(["privée j1", "équipe"].sort());
+    // État réservé au staff, étiquettes dédoublonnées.
+    const all = (await call("GET", "/api/notes")).data.notes as { body: string; status: string; tags: string[]; id: string; links: Record<string, number> }[];
+    expect(all.find((n) => n.body === "staff")!.tags).toEqual(["draft"]);
+    expect(all.find((n) => n.body === "équipe")!.links).toEqual({ series: "x", game: 1, at: 750 });
+    const mineJ1 = (await as(j1, () => call("GET", "/api/notes"))).data.notes.find((n: { body: string }) => n.body === "privée j1");
+    expect(mineJ1.status).toBe("");
+
+    // Droits : le coach modifie une note d'équipe de l'admin, pas sa note privée (invisible : 404) ; un joueur ne modifie pas la note d'équipe.
+    const team = all.find((n) => n.body === "équipe")!;
+    const priv = all.find((n) => n.body === "privée admin")!;
+    await as(coach, async () => {
+      expect((await call("PUT", "/api/notes", { id: team.id, body: "équipe (coach)", vis: "team" })).status).toBe(200);
+      expect((await call("PUT", "/api/notes", { id: team.id, body: "équipe (coach)", vis: "private" })).status).toBe(400);
+      expect((await call("DELETE", `/api/notes/${priv.id}`)).status).toBe(404);
+    });
+    await as(j0, async () => {
+      expect((await call("PUT", "/api/notes", { id: team.id, body: "piraté", vis: "team" })).status).toBe(403);
+      expect((await call("DELETE", `/api/notes/${team.id}`)).status).toBe(403);
+    });
+
+    // Sauvegarde : sans les notes privées ; la reprise les garde.
+    cookie = admin;
+    const b = await call("GET", "/api/backup");
+    expect((b.data.tables.notes as { body: string }[]).map((n) => n.body).sort()).toEqual(["pour j0", "staff", "équipe (coach)"].sort());
+    await call("DELETE", `/api/notes/${team.id}`);
+    expect((await call("POST", "/api/backup/restore", b.data)).status).toBe(200);
+    expect(await bodies()).toEqual(["pour j0", "privée admin", "staff", "équipe (coach)"].sort());
+    expect(await as(j1, bodies)).toEqual(["privée j1", "équipe (coach)"].sort());
+  });
+});
+
 describe("discord", () => {
   it("refuse un lien qui n'est pas un webhook Discord", async () => {
     expect((await call("PUT", "/api/team/discord", { webhook: "https://exemple.com/x" })).status).toBe(400);

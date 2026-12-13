@@ -9,6 +9,7 @@ import { fd, isoD, plural } from "../lib/format";
 import { FORM_DEFAULT, formCfgOf, goalStats, moodOf, plannedTodos, rosterTodos, seriesTodos, TODO_DAYS, type Mood, type Todo } from "../lib/coach";
 import { api } from "../lib/api";
 import { ObjectivesBoard, ObjectivesMini } from "../components/CoachObjectives";
+import { NotesPage, TeamReviewCard } from "../components/Notes";
 import { Modal } from "../components/Modal";
 import { loadProfiles, peekProfiles } from "../lib/soloq";
 import { mergeProfiles, rankLabel, rankValue, type Profile, type Rank } from "../lib/prep";
@@ -20,8 +21,8 @@ import { Prep } from "./Prep";
 import { PrepPlayers } from "./prep/Players";
 import type { FormCfg, Planned, Series } from "../lib/types";
 
-type View = "board" | "goals" | "prep" | "players";
-const viewOf = (sub?: string): View => (!sub ? "board" : sub === "objectifs" ? "goals" : sub.startsWith("joueurs") ? "players" : "prep");
+type View = "board" | "notes" | "goals" | "prep" | "players";
+const viewOf = (sub?: string): View => (!sub ? "board" : sub === "objectifs" ? "goals" : sub === "notes" || sub.startsWith("notes:") ? "notes" : sub.startsWith("joueurs") ? "players" : "prep");
 
 export function Coach({ sub }: { sub?: string }) {
   const { S, roster, me, nav } = useApp();
@@ -32,6 +33,7 @@ export function Coach({ sub }: { sub?: string }) {
   const first = me.name.split(/\s+/)[0];
   const tabs: [View, string, string | undefined, ReactNode?][] = [
     ["board", "Tableau de bord", undefined, nTodo ? <i className="co-n" aria-label={`${nTodo} à faire`}>{nTodo}</i> : null],
+    ["notes", "Notes", "notes"],
     ["goals", "Objectifs", "objectifs"],
     ["prep", "Préparer un adversaire", "preparer"],
     ["players", "Suivi des joueurs", "joueurs"],
@@ -54,6 +56,7 @@ export function Coach({ sub }: { sub?: string }) {
       </nav>
       {view === "board" && <Board todos={todos} rt={rt} />}
       {view === "goals" && <ObjectivesBoard after={<GoalsCard />} />}
+      {view === "notes" && <NotesPage initial={sub?.split(":")[1]} />}
       {view === "prep" && <Prep sub={sub === "preparer" ? undefined : sub} />}
       {view === "players" && <PrepPlayers initial={sub?.split(":")[1]} />}
     </div>
@@ -67,6 +70,7 @@ function Board({ todos, rt }: { todos: Todo[]; rt: ReturnType<typeof rosterTodos
     <div className="co-grid">
       <div className="co-col">
         <NextCard />
+        <TeamReviewCard onOpen={(s) => { nav("coach", s); window.scrollTo(0, 0); }} />
         <TodoCard todos={todos} rt={rt} />
       </div>
       <div className="co-col">

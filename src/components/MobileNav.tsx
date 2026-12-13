@@ -19,6 +19,8 @@ const ICONS: Partial<Record<Tab, JSX.Element>> = {
   stats: <><path d="M4 20V4M4 20h16" {...P} /><path d="M8 16v-4M12 16V8M16 16v-6" {...P} /></>,
   // Porte-bloc du coach
   coach: <><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15" {...P} /><rect x="9" y="3" width="6" height="3" rx="1" {...P} /><path d="m8.5 13 2.5 2.5 4.5-5" {...P} /></>,
+  // Carnet de notes
+  notes: <><path d="M6.5 3.5h9l3 3v13a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 5 19.5v-14.5a1.5 1.5 0 0 1 1.5-1.5z" {...P} /><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4" {...P} /></>,
   import: <><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5" {...P} /><path d="M4 16v2.5A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2V16" {...P} /></>,
   admin: <><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z" {...P} /><path d="m9 12 2 2 4-4" {...P} /></>,
 };
