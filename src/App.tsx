@@ -18,7 +18,7 @@ import { SkPage } from "./components/Skeleton";
 const Stats = lazy(() => import("./pages/Stats").then((m) => ({ default: m.Stats })));
 const ImportPage = lazy(() => import("./pages/Import").then((m) => ({ default: m.ImportPage })));
 const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
-const Prep = lazy(() => import("./pages/Prep").then((m) => ({ default: m.Prep })));
+const Coach = lazy(() => import("./pages/Coach").then((m) => ({ default: m.Coach })));
 
 interface Session { me: Me | null; setupNeeded: boolean }
 
@@ -56,12 +56,16 @@ function withSeries(st: TeamState, s: Series): TeamState {
   return s.kind === "tournoi" ? { ...st, scrims: drop(st.scrims), tournois: put(st.tournois) } : { ...st, scrims: put(st.scrims), tournois: drop(st.tournois) };
 }
 
-const TAB_LIST: Tab[] = ["home", "planning", "scrims", "tournois", "stats", "prep", "import", "admin"];
+const TAB_LIST: Tab[] = ["home", "planning", "scrims", "tournois", "stats", "coach", "import", "admin"];
 
 /** Page courante d'après l'adresse : /planning, /stats/<joueur>, /scrims/<série>:<game>… (l'Aperçu est à la racine /). */
 const parsePath = (): { tab: Tab; sub?: string } => {
-  const [, t, sub] = location.pathname.split("/");
+  const [, t0, sub0] = location.pathname.split("/");
+  // Anciennes adresses de la Prépa (/prep, /prep/joueurs, /prep/<événement>) : devenue l'espace Coach.
+  const t = t0 === "prep" ? "coach" : t0;
+  const sub = t0 === "prep" && !sub0 ? "preparer" : sub0;
   const tab = (TAB_LIST.includes(t as Tab) ? t : "home") as Tab;
+  if (t0 === "prep") history.replaceState(null, "", pathOf("coach", sub));
   return { tab, sub: sub ? decodeURIComponent(sub) : undefined };
 };
 
@@ -155,7 +159,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
     else if (tab === "home") c = top[0] || "";
     else if (tab === "stats") c = top[1] || top[0] || "";
     else if (tab === "planning") c = top[2] || pickOf(CHAMPS, 41);
-    else if (tab === "prep") c = pickOf(CHAMPS, 13);
+    else if (tab === "coach") c = pickOf(CHAMPS, 13);
     else if (tab === "import") c = pickOf(CHAMPS, 7);
     else if (tab === "admin") c = pickOf(CHAMPS, 23);
     if (!sp) sp = splash(c || pickOf(top.slice(0, 8), tab.length));
@@ -186,7 +190,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
   if (!S || !ctx) return <Loader label="Chargement des données" />;
 
   const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
-  if (can("coach")) TABS.push(["prep", "Prépa"], ["import", "Importer"]);
+  if (can("coach")) TABS.push(["coach", "Coach"], ["import", "Importer"]);
   if (can("admin")) TABS.push(["admin", "Admin"]);
   const cur: Tab = TABS.some(([k]) => k === tab) ? tab : "home";
 
@@ -200,7 +204,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
         {can("coach")
           ? <button className="pri" onClick={() => ctx.openDr()}>+ Saisir</button>
           : <button className="pri" onClick={() => ctx.openDr("dispos")}>Mes dispos</button>}
-        <UserMenu extra={TABS.slice(5)} cur={cur} mobileOnly={["prep"]} />
+        <UserMenu extra={TABS.slice(5)} cur={cur} mobileOnly={["coach"]} />
       </header>
       {offlineAt && (
         <div className="offl" role="status">
@@ -216,7 +220,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
           {cur === "scrims" && <Scrims focus={sub} />}
           {cur === "tournois" && <Tournois focus={sub} />}
           {cur === "stats" && <Stats sub={sub} />}
-          {cur === "prep" && <Prep sub={sub} />}
+          {cur === "coach" && <Coach sub={sub} />}
           {cur === "import" && <ImportPage />}
           {cur === "admin" && <Admin />}
         </div>

@@ -188,7 +188,7 @@ function Poster({ compact }: { compact?: boolean }) {
       <em>{rel(e.date)} · {fd(e.date)}{e.time ? ` · ${e.time.replace(":", "h")}` : ""}</em>
       {e.goal && <small className="pz-goal">Objectif : {e.goal}</small>}
       {e.opgg && <a className="pz-og" href={e.opgg} target="_blank" rel="noopener noreferrer">op.gg de l’adversaire ↗</a>}
-      {can("coach") && <button type="button" className="pz-prep" onClick={() => { nav("prep", e.id); window.scrollTo(0, 0); }}>Préparer ce {e.kind === "tournoi" ? "match" : "scrim"}</button>}
+      {can("coach") && <button type="button" className="pz-prep" onClick={() => { nav("coach", e.id); window.scrollTo(0, 0); }}>Préparer ce {e.kind === "tournoi" ? "match" : "scrim"}</button>}
     </div>
   );
   const none = (lbl: string, sub: string, btn: JSX.Element | null) => (
@@ -306,7 +306,7 @@ function Poster({ compact }: { compact?: boolean }) {
                     ) : <span>BO{p.fmt}</span>}
                     {p.goal && <span className="pz-gl">🎯 {p.goal}</span>}
                     {p.opgg && <a className="pz-og" href={p.opgg} target="_blank" rel="noopener noreferrer" title="op.gg de l’équipe adverse">op.gg ↗</a>}
-                    {!rr && can("coach") && <button className="pz-ed" title="Préparer" aria-label={`Préparer ${p.opp}`} onClick={() => { nav("prep", p.id); window.scrollTo(0, 0); }}>⚔</button>}
+                    {!rr && can("coach") && <button className="pz-ed" title="Préparer" aria-label={`Préparer ${p.opp}`} onClick={() => { nav("coach", p.id); window.scrollTo(0, 0); }}>⚔</button>}
                     {can("coach") && <button className="pz-ed" title="Modifier" aria-label={`Modifier ${p.opp}`} onClick={edit}>✎</button>}
                   </div>
                 );

@@ -18,9 +18,9 @@ import { PlacementCard } from "../../components/Placement";
 
 const Q_NAME: Record<number, string> = { 420: "Solo/Duo", 440: "Flex" };
 
-export function PrepPlayers() {
+export function PrepPlayers({ initial }: { initial?: string }) {
   const { roster } = useApp();
-  const [pid, setPid] = useState(roster[0]?.id || "");
+  const [pid, setPid] = useState(initial && roster.some((p) => p.id === initial) ? initial : roster[0]?.id || "");
   const pl = roster.find((p) => p.id === pid) || roster[0];
   if (!pl) return <section className="card mut">Aucun joueur actif dans l'effectif.</section>;
   return (

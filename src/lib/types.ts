@@ -151,4 +151,4 @@ export interface Me {
   playerId: string | null;
 }
 
-export type Tab = "home" | "planning" | "scrims" | "tournois" | "stats" | "prep" | "import" | "admin";
+export type Tab = "home" | "planning" | "scrims" | "tournois" | "stats" | "coach" | "import" | "admin";
