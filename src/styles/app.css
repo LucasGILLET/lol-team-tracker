@@ -1319,12 +1319,6 @@ a.rv-t:hover { text-decoration: underline; }
 .pp-rank.t-platinum { border-color: #3fb1a8; color: #6fd6cc; } .pp-rank.t-emerald { border-color: var(--ok); color: #5fe0ac; } .pp-rank.t-diamond { border-color: #5b8cf0; color: #9bb8ff; }
 .pp-rank.t-master, .pp-rank.t-grandmaster, .pp-rank.t-challenger { border-color: #b46bf0; color: #d6a8ff; }
 /* Profil : historique repliable */
-.pp-hist > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
-.pp-hist > summary::-webkit-details-marker { display: none; }
-.pp-hist > summary h2 { margin: 0; }
-.pp-hist > summary::after { content: "▾"; margin-left: auto; color: var(--mut); transition: transform .15s; }
-.pp-hist:not([open]) > summary::after { transform: rotate(-90deg); }
-.pp-hist[open] > summary { margin-bottom: 10px; }
 .pp-more { display: block; width: 100%; margin-top: 8px; padding: 10px; border-radius: 10px; border: 1px dashed var(--bd); background: transparent; color: var(--mut); font-weight: 700; }
 .pp-more:hover { color: var(--fg); border-color: var(--ac); }
 .pp-less { display: block; margin: 8px auto 0; }
@@ -1563,3 +1557,16 @@ td.best, td b { font-weight: 600; }
 /* Le nom des stats reste visible quand on fait défiler le tableau sur le côté (téléphone) */
 .pcmp th[scope="row"], .pcmp thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--pn); box-shadow: 8px 0 8px -8px rgba(0,0,0,.35); }
 .pcmp tbody tr:hover > * { background-color: color-mix(in srgb, var(--ink) 3%, var(--pn)); }
+
+/* ------------------------------------------------------------------ Profil joueur : onglets */
+.pp-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--bd); overflow-x: auto; scrollbar-width: none; }
+.pp-tabs::-webkit-scrollbar { display: none; }
+.pp-tabs button { flex: none; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; padding: 10px 16px; font-size: 14.5px; font-weight: 500; color: var(--mut); }
+.pp-tabs button:hover { color: var(--fg); }
+.pp-tabs button.on { color: var(--fg); font-weight: 600; border-bottom-color: var(--ac); }
+.pp-tabs button small { color: var(--mut); font-size: 12px; font-weight: 500; }
+.pp-hist .pp-hh { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.pp-hist .pp-hh h2 { margin: 0; }
+.pp-season { color: var(--mut); white-space: nowrap; }
+.pp-season b.g { color: var(--ok); } .pp-season b.r { color: var(--ko); }
+.pp-name .rs.fw { color: #06241a; } .pp-name .rs.fl { color: #2a0a0e; }

@@ -34,9 +34,7 @@ export function PlayerStats({ pid }: { pid: string }) {
   // Une seule lecture soloQ pour toute la page : rang, pool réel et bouton « Mettre à jour ».
   const solo = useSoloQ(pl0?.riotId ? [pl0.riotId, ...(pl0.alts || [])] : [], S.region, () => void reload());
   const [modal, setModal] = useState<null | "gdm" | "gom" | "skm" | "vsm">(null);
-  // Historique : replié ou non (gardé sur l'appareil), et les 10 dernières games d'abord.
-  const [histOpen, setHistOpenS] = useState(() => localStorage.getItem("pp-hist") !== "0");
-  const setHistOpen = (o: boolean) => { setHistOpenS(o); try { localStorage.setItem("pp-hist", o ? "1" : "0"); } catch { /* stockage indisponible */ } };
+  // Historique : les 10 dernières games d'abord.
   const [histN, setHistN] = useState(10);
   const close = () => setModal(null);
   const pl = S.players.find((x) => x.id === pid)!;
@@ -44,6 +42,8 @@ export function PlayerStats({ pid }: { pid: string }) {
   const [rn, rt] = (pl.riotId || "").split("#");
   const opgg = rn && rt ? `https://op.gg/lol/summoners/${S.region || "euw"}/${encodeURIComponent(rn.trim())}-${encodeURIComponent(rt.trim())}` : null;
   const R = plRows(S, pid);
+  const [tab, setTab] = useState<PTab>(() => (sessionStorage.getItem(TAB_KEY) as PTab) || "apercu");
+  const pickTab = (t: PTab) => { setTab(t); try { sessionStorage.setItem(TAB_KEY, t); } catch { /* stockage indisponible */ } };
   if (!R.length) {
     return (
       <div className="pp-hero"><div className="pp-id"><h1>{pl.name}</h1><span className="pp-role"><RoleIcon role={pl.role} />{pl.role}</span>
@@ -140,6 +140,10 @@ export function PlayerStats({ pid }: { pid: string }) {
           {opgg && <a className="pp-og" href={opgg} target="_blank" rel="noopener noreferrer" title={`Profil op.gg de ${pl.riotId}`}>op.gg ↗</a>}
           <div className="pp-sub">
             {best ? <>Meilleur champion : <b>{best}</b></> : "Aucun champion saisi"}
+            {(() => {
+              const r = solo.profile?.found ? solo.profile.ranks.find((x) => x.queue === "solo") || solo.profile.ranks.find((x) => x.queue === "flex") : undefined;
+              return r && r.w + r.l > 0 ? <span className="pp-season"> · Saison {r.queue === "flex" ? "flex" : "soloQ"} : {r.w}V {r.l}D · <b className={r.w >= r.l ? "g" : "r"}>{Math.round((100 * r.w) / (r.w + r.l))} %</b></span> : null;
+            })()}
           </div>
           <div className="pp-form" title="Forme récente (de la plus ancienne à la plus récente)">{form.map((x, i) => <i key={i} className={x.win ? "w" : ""} />)}</div>
         </div>
@@ -155,6 +159,14 @@ export function PlayerStats({ pid }: { pid: string }) {
           <span>{w}V – {n - w}D · {plural(n, "game")}</span>
         </div>
       </div>
+      <div className="pp-tabs" role="tablist" aria-label="Sections du profil">
+        {PTABS.map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : undefined} onClick={() => pickTab(k)}>
+            {l}{k === "historique" ? <small> {R.length}</small> : null}
+          </button>
+        ))}
+      </div>
+      {tab === "apercu" && <>
       <Carousel className="pp-kpis" size="s" label="Chiffres clés">
         <div className="pp-k" style={css({ "--c": "var(--ac)" })}><span>KDA moyen</span><b><UiIcon name="kill" />{kdaAll}</b><small>{f1(K / n)} / {f1(D / n)} / {f1(A / n)}</small></div>
         <div className="pp-k" style={css({ "--c": "#a78bfa" })}><span>Participation aux kills</span><b>{kpN == null ? "—" : kpN + "%"}</b>{kpN == null ? null : <div className="pp-bar"><i style={{ width: kpN + "%" }} /></div>}</div>
@@ -195,8 +207,10 @@ export function PlayerStats({ pid }: { pid: string }) {
         {big("Wards détruites", "#f0b44c", "eye", wkA, (o) => o.v.toFixed(1), (o) => `${o.t} au total · ${onG(o)}`)}
       </Modal>
       <PhaseCard only={pid} />
+      <div className="pp-card"><Radar pid={pid} name={pl.name} all={R} /></div>
+      </>}
+      {tab === "champions" && <>
       <PoolCard pid={pid} solo={pl.riotId ? solo : undefined} />
-      <Carousel className="pp-two" label="Champions et profil">
         <div className="pp-card">
           <h2>Champions joués</h2>
           <div className="pp-list">
@@ -209,10 +223,9 @@ export function PlayerStats({ pid }: { pid: string }) {
             )) : <div className="mut">Aucun champion saisi.</div>}
           </div>
         </div>
-        <div className="pp-card"><Radar pid={pid} name={pl.name} all={R} /></div>
-      </Carousel>
-      <details className="pp-card pp-hist" open={histOpen} onToggle={(e) => setHistOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary><h2>Historique</h2><span className="mut small">{plural(R.length, "game")}</span></summary>
+      </>}
+      {tab === "historique" && <section className="pp-card pp-hist">
+        <div className="pp-hh"><h2>Historique</h2><span className="mut small">{plural(R.length, "game")}</span></div>
         {R.slice(0, histN).map((x, i) => {
           const gdv = x.e && x.p.g > 0 && x.e.g > 0 ? x.p.g - x.e.g : null, k = x.p;
           const patch = gpch(x.s, x.g);
@@ -235,12 +248,16 @@ export function PlayerStats({ pid }: { pid: string }) {
         })}
         {R.length > histN && <button type="button" className="pp-more" onClick={() => setHistN(histN + 10)}>Voir plus ({R.length - histN} autres)</button>}
         {histN > 10 && <button type="button" className="lnk pp-less" onClick={() => setHistN(10)}>Réduire</button>}
-      </details>
+      </section>}
     </>
   );
 }
 
 /** « Mettre à jour » (comme sur op.gg) : relit chez Riot ses dernières parties, son rang et son icône. */
+type PTab = "apercu" | "champions" | "historique";
+const PTABS: [PTab, string][] = [["apercu", "Aperçu"], ["champions", "Champions"], ["historique", "Historique"]];
+const TAB_KEY = "player-tab";
+
 function UpdateBtn({ solo }: { solo: Solo }) {
   useTick();
   const busy = solo.state === "loading" && solo.updating;
