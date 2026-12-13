@@ -128,6 +128,36 @@ export interface Planned {
   goal: string;
 }
 
+/** Objectif du moment fixé par le coach, pour l'équipe ou un joueur. */
+export interface Objective {
+  id: string;
+  /** « team » pour l'équipe, sinon l'id du joueur. */
+  target: string;
+  text: string;
+  status: "active" | "done" | "dropped";
+  /** AAAA-MM-JJ */
+  createdAt: string;
+  closedAt: string;
+}
+
+/** Ce que le coach considère comme « en forme », « en difficulté » ou « inactif » (parties classées). */
+export interface FormCfg {
+  /** Nombre de dernières parties regardées. */
+  n: number;
+  /** En dessous, pas assez de parties pour juger la série. */
+  minGames: number;
+  /** En forme à partir de ce nombre de victoires sur les n parties. */
+  goodW: number;
+  /** En difficulté à ce nombre de victoires ou moins. */
+  badW: number;
+  /** En forme si au moins ce nombre de LP gagnés en 7 jours (0 : ne compte pas). */
+  goodLp: number;
+  /** En difficulté si au moins ce nombre de LP perdus en 7 jours (0 : ne compte pas). */
+  badLp: number;
+  /** Inactif après ce nombre de jours sans partie classée. */
+  idleDays: number;
+}
+
 export interface TeamState {
   team: string;
   /** Région op.gg (euw, na, kr…). */
@@ -139,6 +169,8 @@ export interface TeamState {
   scrims: Series[];
   tournois: Series[];
   planned: Planned[];
+  objectives?: Objective[];
+  formCfg?: FormCfg;
 }
 
 export type MemberRole = "player" | "coach" | "admin";

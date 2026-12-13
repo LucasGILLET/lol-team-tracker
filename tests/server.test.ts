@@ -114,6 +114,36 @@ describe("revue, bilan d'objectif et pool", () => {
   });
 });
 
+describe("espace coach", () => {
+  it("enregistre, ferme et sauvegarde les objectifs du moment", async () => {
+    const pid = (await call("GET", "/api/state")).data.players[0].id;
+    const t = await call("PUT", "/api/objectives", { target: "team", text: "Mieux jouer les drakes" });
+    expect(t.status).toBe(200);
+    expect((await call("PUT", "/api/objectives", { target: pid, text: "Moins mourir avant 10 min" })).status).toBe(200);
+    expect((await call("PUT", "/api/objectives", { target: "inconnu", text: "x" })).status).toBe(400);
+    let st = (await call("GET", "/api/state")).data;
+    expect(st.objectives.map((o: { target: string }) => o.target).sort()).toEqual([pid, "team"].sort());
+    // Atteint : gardé dans l'historique récent, avec sa date de fin.
+    await call("PUT", "/api/objectives", { id: t.data.id, target: "team", text: "Mieux jouer les drakes", status: "done" });
+    st = (await call("GET", "/api/state")).data;
+    const done = st.objectives.find((o: { id: string }) => o.id === t.data.id);
+    expect(done.status).toBe("done");
+    expect(done.closedAt).not.toBe("");
+    const b = await call("GET", "/api/backup");
+    expect(b.data.tables.objectives).toHaveLength(2);
+    await call("DELETE", `/api/objectives/${t.data.id}`);
+    expect((await call("POST", "/api/backup/restore", b.data)).status).toBe(200);
+    expect((await call("GET", "/api/state")).data.objectives).toHaveLength(2);
+  });
+  it("garde les réglages de forme et refuse des seuils incohérents", async () => {
+    const cfg = { n: 10, minGames: 5, goodW: 6, badW: 3, goodLp: 50, badLp: 80, idleDays: 5 };
+    expect((await call("PUT", "/api/team/form", cfg)).status).toBe(200);
+    expect((await call("GET", "/api/state")).data.formCfg).toEqual(cfg);
+    expect((await call("PUT", "/api/team/form", { ...cfg, goodW: 3, badW: 3 })).status).toBe(400);
+    expect((await call("PUT", "/api/team/form", { ...cfg, goodW: 12 })).status).toBe(400);
+  });
+});
+
 describe("discord", () => {
   it("refuse un lien qui n'est pas un webhook Discord", async () => {
     expect((await call("PUT", "/api/team/discord", { webhook: "https://exemple.com/x" })).status).toBe(400);

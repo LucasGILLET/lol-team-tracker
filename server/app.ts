@@ -97,8 +97,8 @@ async function loadSeries(id?: string) {
 
 async function loadState() {
   const q = (await db()).query;
-  const [team] = await q<{ name: string; region: string; logo_v: number; has_logo: boolean }>(
-    "select name, region, logo_v, logo <> '' as has_logo from team where id = 1");
+  const [team] = await q<{ name: string; region: string; logo_v: number; has_logo: boolean; form_cfg: Record<string, number> | null }>(
+    "select name, region, logo_v, logo <> '' as has_logo, form_cfg from team where id = 1");
   const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean; pool: unknown[]; alts: string[]; icon: number | null }>(
     "select id, name, role, riot_id, active, pool, alts, icon from players order by sort, id");
   // Dispos : la semaine type (« 1-2 ») et les dates précises (« 2026-12-01-2 ») à partir de 14 jours en arrière.
@@ -112,6 +112,10 @@ async function loadState() {
   const planned = await q<Record<string, string | number>>(
     `select id, kind, date, time, opp, opgg, fmt, comp, phase, notes, goal from planned
      where date >= to_char(now() - interval '30 days', 'YYYY-MM-DD') order by date, time`);
+  // Objectifs : en cours, et ceux fermés depuis moins de 60 jours (historique récent).
+  const objectives = await q<Record<string, string>>(
+    `select id, target, text, status, to_char(created_at, 'YYYY-MM-DD') as "createdAt", coalesce(to_char(closed_at, 'YYYY-MM-DD'), '') as "closedAt"
+     from objectives where status = 'active' or closed_at > now() - interval '60 days' order by created_at`);
   return {
     team: team?.name || "Mon équipe",
     region: team?.region || "euw",
@@ -125,6 +129,8 @@ async function loadState() {
     scrims: shaped.filter((s) => s.kind === "scrim"),
     tournois: shaped.filter((s) => s.kind === "tournoi"),
     planned,
+    objectives,
+    ...(team?.form_cfg ? { formCfg: team.form_cfg } : {}),
   };
 }
 
@@ -308,6 +314,39 @@ route("PUT", "/api/team/discord", "admin", async ({ req }) => {
     if (err) throw new HttpError(502, err);
   }
   await (await db()).query("update team set discord_webhook = $1 where id = 1", [webhook]);
+  return json({ ok: true });
+});
+
+// --- espace coach : objectifs du moment et réglages de forme
+route("PUT", "/api/objectives", "coach", async ({ req, me }) => {
+  const c = await body(req, z.object({
+    id: z.string().max(60).optional(),
+    target: z.string().trim().min(1).max(40),
+    text: z.string().trim().min(1, "objectif vide").max(300),
+    status: z.enum(["active", "done", "dropped"]).default("active"),
+  }));
+  const d = await db();
+  if (c.target !== "team" && !(await d.query("select 1 from players where id = $1", [c.target])).length) throw new HttpError(400, "Joueur inconnu.");
+  const id = c.id || crypto.randomUUID();
+  await d.query(
+    `insert into objectives (id, target, text, status, created_by, closed_at) values ($1,$2,$3,$4,$5, case when $4 = 'active' then null else now() end)
+     on conflict (id) do update set target = $2, text = $3, status = $4,
+       closed_at = case when $4 = 'active' then null when objectives.status = 'active' then now() else objectives.closed_at end`,
+    [id, c.target, c.text, c.status, me.id]);
+  return json({ id });
+});
+
+route("DELETE", "/api/objectives/:id", "coach", async ({ p }) => {
+  await (await db()).query("delete from objectives where id = $1", [p.id]);
+  return json({ ok: true });
+});
+
+route("PUT", "/api/team/form", "coach", async ({ req }) => {
+  const n = (max: number) => z.number().int().min(0).max(max);
+  const c = await body(req, z.object({ n: n(20).min(3), minGames: n(20), goodW: n(20), badW: n(20), goodLp: n(500), badLp: n(500), idleDays: n(60).min(1) }));
+  if (c.goodW <= c.badW) throw new HttpError(400, "Le seuil « en forme » doit être au-dessus du seuil « en difficulté ».");
+  if (c.goodW > c.n || c.minGames > c.n) throw new HttpError(400, "Les seuils ne peuvent pas dépasser le nombre de parties regardées.");
+  await (await db()).query("update team set form_cfg = $1 where id = 1", [JSON.stringify(c)]);
   return json({ ok: true });
 });
 
@@ -669,10 +708,10 @@ route("DELETE", "/api/invites/:token", "admin", async ({ p }) => {
 });
 
 // --- sauvegarde complète (admin) : toutes les données de l'équipe, sans les comptes ni les mots de passe
-const BACKUP_TABLES = ["players", "series", "games", "planned", "availability"] as const;
+const BACKUP_TABLES = ["players", "series", "games", "planned", "availability", "objectives"] as const;
 route("GET", "/api/backup", "admin", async () => {
   const d = await db();
-  const [team] = await d.query("select name, region, logo, logo_v from team where id = 1");
+  const [team] = await d.query("select name, region, logo, logo_v, form_cfg from team where id = 1");
   const tables: Record<string, unknown[]> = {};
   for (const t of BACKUP_TABLES) tables[t] = await d.query(`select * from ${t}`);
   const date = new Date().toISOString().slice(0, 10);
@@ -692,18 +731,21 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
       games: z.array(z.record(z.unknown())).max(20000),
       planned: z.array(z.record(z.unknown())).max(5000),
       availability: z.array(z.record(z.unknown())).max(50000),
+      // Absent des sauvegardes faites avant l'espace coach.
+      objectives: z.array(z.record(z.unknown())).max(5000).default([]),
     }),
   }));
   const t = c.tables;
   const j = (x: unknown) => JSON.stringify(x);
   // Les joueurs sont mis à jour (pas supprimés : les comptes y sont rattachés) ; le reste est remplacé.
   const st: Stmt[] = [
-    ["update team set name = $1, region = coalesce($2, region), logo = coalesce($3, logo), logo_v = coalesce($4, logo_v) + 1 where id = 1",
-      [c.team.name, c.team.region ?? null, c.team.logo ?? null, c.team.logo_v ?? null]],
+    ["update team set name = $1, region = coalesce($2, region), logo = coalesce($3, logo), logo_v = coalesce($4, logo_v) + 1, form_cfg = coalesce($5::jsonb, form_cfg) where id = 1",
+      [c.team.name, c.team.region ?? null, c.team.logo ?? null, c.team.logo_v ?? null, c.team.form_cfg ? JSON.stringify(c.team.form_cfg) : null]],
     ["delete from availability", []],
     ["delete from games", []],
     ["delete from series", []],
     ["delete from planned", []],
+    ["delete from objectives", []],
     [`insert into players (id, name, role, riot_id, sort, active)
       select id, name, role, riot_id, sort, active from jsonb_populate_recordset(null::players, $1::jsonb)
       on conflict (id) do update set name = excluded.name, role = excluded.role, riot_id = excluded.riot_id, sort = excluded.sort, active = excluded.active`, [j(t.players)]],
@@ -711,6 +753,8 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
     ["insert into games select * from jsonb_populate_recordset(null::games, $1::jsonb)", [j(t.games)]],
     ["select setval(pg_get_serial_sequence('games', 'id'), greatest((select max(id) from games), 1))", []],
     ["insert into planned select * from jsonb_populate_recordset(null::planned, $1::jsonb)", [j(t.planned)]],
+    ["insert into objectives select * from jsonb_populate_recordset(null::objectives, $1::jsonb) o where o.target = 'team' or exists (select 1 from players p where p.id = o.target)",
+      [j(t.objectives.map((r) => ({ ...r, created_by: null })))]],
     [`insert into availability select a.* from jsonb_populate_recordset(null::availability, $1::jsonb) a
       where exists (select 1 from players p where p.id = a.player_id)`, [j(t.availability)]],
   ];

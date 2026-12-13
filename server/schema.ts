@@ -177,6 +177,20 @@ create table if not exists login_failures (
 );
 create index if not exists login_failures_at_idx on login_failures (at);
 
+-- Objectifs du moment fixés par le coach : pour l'équipe (target = 'team') ou un joueur (target = id du joueur).
+-- En cours (active), atteint (done) ou abandonné (dropped).
+create table if not exists objectives (
+  id         text primary key,
+  target     text not null,
+  text       text not null,
+  status     text not null default 'active' check (status in ('active', 'done', 'dropped')),
+  created_at timestamptz not null default now(),
+  closed_at  timestamptz,
+  created_by uuid references members(id) on delete set null
+);
+-- Ce que le coach considère comme « en forme » / « en difficulté » / « inactif » (seuils, voir src/lib/coach.ts).
+alter table team add column if not exists form_cfg jsonb;
+
 create table if not exists availability (
   player_id text not null references players(id) on delete cascade,
   slot      text not null,

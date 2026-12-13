@@ -1,12 +1,15 @@
 /**
- * Espace coach (coach et admin) : tableau de bord (prochain rendez-vous, ce qui reste à faire, objectifs,
- * joueurs à suivre), préparation d'un adversaire et suivi des joueurs.
- * Adresses : /coach (tableau de bord), /coach/preparer, /coach/<événement planifié>, /coach/joueurs[:<joueur>].
+ * Espace coach (coach et admin) : tableau de bord (prochain rendez-vous, ce qui reste à faire, objectifs du moment,
+ * joueurs à suivre), objectifs de l'équipe et des joueurs, préparation d'un adversaire et suivi des joueurs.
+ * Adresses : /coach (tableau de bord), /coach/objectifs, /coach/preparer, /coach/<événement planifié>, /coach/joueurs[:<joueur>].
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useApp } from "../lib/ctx";
 import { fd, isoD, plural } from "../lib/format";
-import { goalStats, plannedTodos, rosterTodos, seriesTodos, type Todo } from "../lib/coach";
+import { FORM_DEFAULT, formCfgOf, goalStats, moodOf, plannedTodos, rosterTodos, seriesTodos, TODO_DAYS, type Mood, type Todo } from "../lib/coach";
+import { api } from "../lib/api";
+import { ObjectivesBoard, ObjectivesMini } from "../components/CoachObjectives";
+import { Modal } from "../components/Modal";
 import { loadProfiles, peekProfiles } from "../lib/soloq";
 import { mergeProfiles, rankLabel, rankValue, type Profile, type Rank } from "../lib/prep";
 import { NavIcon } from "../components/MobileNav";
@@ -15,10 +18,10 @@ import { Empty } from "../components/Empty";
 import { Sk } from "../components/Skeleton";
 import { Prep } from "./Prep";
 import { PrepPlayers } from "./prep/Players";
-import type { Planned, Series } from "../lib/types";
+import type { FormCfg, Planned, Series } from "../lib/types";
 
-type View = "board" | "prep" | "players";
-const viewOf = (sub?: string): View => (!sub ? "board" : sub.startsWith("joueurs") ? "players" : "prep");
+type View = "board" | "goals" | "prep" | "players";
+const viewOf = (sub?: string): View => (!sub ? "board" : sub === "objectifs" ? "goals" : sub.startsWith("joueurs") ? "players" : "prep");
 
 export function Coach({ sub }: { sub?: string }) {
   const { S, roster, me, nav } = useApp();
@@ -29,6 +32,7 @@ export function Coach({ sub }: { sub?: string }) {
   const first = me.name.split(/\s+/)[0];
   const tabs: [View, string, string | undefined, ReactNode?][] = [
     ["board", "Tableau de bord", undefined, nTodo ? <i className="co-n" aria-label={`${nTodo} à faire`}>{nTodo}</i> : null],
+    ["goals", "Objectifs", "objectifs"],
     ["prep", "Préparer un adversaire", "preparer"],
     ["players", "Suivi des joueurs", "joueurs"],
   ];
@@ -49,6 +53,7 @@ export function Coach({ sub }: { sub?: string }) {
         ))}
       </nav>
       {view === "board" && <Board todos={todos} rt={rt} />}
+      {view === "goals" && <ObjectivesBoard after={<GoalsCard />} />}
       {view === "prep" && <Prep sub={sub === "preparer" ? undefined : sub} />}
       {view === "players" && <PrepPlayers initial={sub?.split(":")[1]} />}
     </div>
@@ -57,6 +62,7 @@ export function Coach({ sub }: { sub?: string }) {
 
 // ------------------------------------------------------------------ tableau de bord
 function Board({ todos, rt }: { todos: Todo[]; rt: ReturnType<typeof rosterTodos> }) {
+  const { nav } = useApp();
   return (
     <div className="co-grid">
       <div className="co-col">
@@ -65,7 +71,7 @@ function Board({ todos, rt }: { todos: Todo[]; rt: ReturnType<typeof rosterTodos
       </div>
       <div className="co-col">
         <PlayersCard />
-        <GoalsCard />
+        <ObjectivesMini onManage={() => { nav("coach", "objectifs"); window.scrollTo(0, 0); }} />
       </div>
     </div>
   );
@@ -151,7 +157,7 @@ function TodoCard({ todos, rt }: { todos: Todo[]; rt: ReturnType<typeof rosterTo
     <section className="card co-card">
       <div className="co-h"><h2>À faire</h2>{rows.length > 0 && <span className="co-cnt">{rows.length}</span>}</div>
       {!rows.length ? (
-        <div className="co-done"><i aria-hidden="true">✓</i><div><b>Tout est à jour</b><span className="mut">Bilans, MVP, revues et dispos sont faits. Rien ne t’attend.</span></div></div>
+        <div className="co-done"><i aria-hidden="true">✓</i><div><b>Tout est à jour</b><span className="mut">Bilans, MVP, drafts et dispos sont faits. Rien ne t’attend.</span></div></div>
       ) : (
         <>
           <ul className="co-todo">
@@ -166,7 +172,7 @@ function TodoCard({ todos, rt }: { todos: Todo[]; rt: ReturnType<typeof rosterTo
             ))}
           </ul>
           {rows.length > 6 && <button type="button" className="lnk co-more" onClick={() => setAll(!all)}>{all ? "Voir moins" : `Voir les ${rows.length - 6} autres`}</button>}
-          <p className="mut co-foot">Scrims et matchs des {30} derniers jours (revue VOD : 14 jours) et événements des 2 prochaines semaines.</p>
+          <p className="mut co-foot">Scrims et matchs des {TODO_DAYS} derniers jours et événements des 2 prochaines semaines.</p>
         </>
       )}
     </section>
@@ -177,16 +183,15 @@ function TodoCard({ todos, rt }: { todos: Todo[]; rt: ReturnType<typeof rosterTo
 const G_IC: Record<string, string> = { yes: "✓", partial: "≈", no: "✗", "": "○" };
 const G_TXT: Record<string, string> = { yes: "Atteint", partial: "En partie", no: "Pas atteint", "": "Bilan à faire" };
 
+/** Objectif de la séance fixé sur chaque scrim, et son bilan (onglet Objectifs, sous les objectifs du moment). */
 function GoalsCard() {
-  const { S, nav, openDr } = useApp();
+  const { S, nav } = useApp();
   const g = useMemo(() => goalStats(S), [S]);
   return (
-    <section className="card co-card">
-      <div className="co-h"><h2>Objectifs d’entraînement</h2></div>
+    <section className="card co-card co-sgoals">
+      <div className="co-h"><h2>Objectifs de séance</h2><span className="mut small">fixés sur chaque scrim</span></div>
       {!g.recent.length ? (
-        <Empty small icon="scrims" title="Aucun objectif fixé" action={<button type="button" className="pri" onClick={() => openDr("planifier", "new:scrim")}>Planifier un scrim avec objectif</button>}>
-          Fixe un objectif à chaque scrim (ex. « jouer autour des drakes »), puis fais-en le bilan après la séance.
-        </Empty>
+        <p className="mut">Aucun scrim avec objectif pour l’instant. Ajoute-en un en planifiant un scrim (ex. « jouer autour des drakes »), puis fais-en le bilan après la séance.</p>
       ) : (
         <>
           {g.rate != null && (
@@ -222,10 +227,11 @@ function GoalsCard() {
 
 // ------------------------------------------------------------------ joueurs à suivre
 const WEEK = 7 * 864e5;
-type Mood = { k: "ok" | "ko" | "may" | ""; label: string };
 
 function PlayersCard() {
   const { S, roster, nav } = useApp();
+  const cfg = formCfgOf(S);
+  const [setup, setSetup] = useState(false);
   const accts = useMemo(() => roster.map((p) => ({ id: p.id, ids: p.riotId ? [p.riotId, ...(p.alts || [])] : [] })), [roster]);
   const all = useMemo(() => [...new Set(accts.flatMap((a) => a.ids))], [accts]);
   // Lecture en base seulement (rien n'est demandé à Riot) : affichage immédiat avec ce qui est gardé sur l'appareil.
@@ -248,16 +254,11 @@ function PlayersCard() {
     const now: Rank | undefined = main?.ranks.find((r) => r.queue === "solo") || main?.ranks.find((r) => r.queue === "flex");
     const before = main?.rankBefore?.find((r) => r.queue === now?.queue);
     const lp = now && before ? rankValue(now) - rankValue(before) : null;
-    const form = (p?.form || []).slice(0, 10);
-    const w = form.filter(Boolean).length;
+    const form = (p?.form || []).slice(0, cfg.n);
     const idle = p?.lastAt ? Math.floor((Date.now() - p.lastAt) / 864e5) : null;
     const wk = (p?.week || []).filter((x) => x.at > Date.now() - WEEK).length;
-    let mood: Mood = { k: "", label: "" };
-    if (!a.ids.length) mood = { k: "", label: "Pas de compte Riot" };
-    else if (p && idle != null && idle >= 7) mood = { k: "may", label: `Inactif depuis ${idle} j` };
-    else if (p && ((form.length >= 6 && w <= 3) || (lp != null && lp <= -60))) mood = { k: "ko", label: "En difficulté" };
-    else if (p && ((form.length >= 6 && w >= 7) || (lp != null && lp >= 60))) mood = { k: "ok", label: "En forme" };
-    return { pl, p, has: a.ids.length > 0, now, lp, form, w, wk, mood };
+    const mood: Mood = p && a.ids.length ? moodOf(form, lp, idle, cfg) : { k: "", label: "", why: "" };
+    return { pl, p, has: a.ids.length > 0, now, lp, form, wk, mood };
   });
   // Les joueurs à surveiller d'abord.
   const ord = { ko: 0, may: 1, ok: 2, "": 3 };
@@ -265,7 +266,11 @@ function PlayersCard() {
 
   return (
     <section className="card co-card">
-      <div className="co-h"><h2>Joueurs à suivre</h2><span className="mut small">SoloQ · 10 dernières parties</span></div>
+      <div className="co-h">
+        <h2>Joueurs à suivre</h2>
+        <span className="mut small">SoloQ · {cfg.n} dernières parties</span>
+        <button type="button" className="lnk co-set" onClick={() => setSetup(true)} title="Choisir ce qui compte comme « en forme », « en difficulté » ou « inactif »">Réglages</button>
+      </div>
       <ul className="co-pl">
         {rows.map(({ pl, p, has, now, lp, form, wk, mood }) => (
           <li key={pl.id}>
@@ -282,11 +287,64 @@ function PlayersCard() {
                   </span>
                 </>
               )}
-              {mood.label && has ? <i className={`co-mood m-${mood.k}`}>{mood.label}</i> : <span />}
+              {mood.label && has ? <i className={`co-mood m-${mood.k}`} title={mood.why}>{mood.label}</i> : <span />}
             </button>
           </li>
         ))}
       </ul>
+      {setup && <FormSetup cur={cfg} onClose={() => setSetup(false)} />}
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ réglages « en forme »
+function FormSetup({ cur, onClose }: { cur: FormCfg; onClose: () => void }) {
+  const { patchState, toast } = useApp();
+  const [c, setC] = useState<FormCfg>(cur);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof FormCfg) => (e: { target: { value: string } }) => setC({ ...c, [k]: Math.max(0, Math.round(Number(e.target.value) || 0)) });
+  const err = c.goodW <= c.badW ? "« En forme » doit demander plus de victoires que « en difficulté »."
+    : c.goodW > c.n || c.minGames > c.n ? `Les seuils ne peuvent pas dépasser ${c.n} parties.` : c.n < 3 || c.n > 20 ? "Regarde entre 3 et 20 parties." : c.idleDays < 1 ? "Au moins 1 jour pour l’inactivité." : "";
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (err) return;
+    setBusy(true);
+    try {
+      await api("PUT", "/api/team/form", c);
+      patchState((s) => ({ ...s, formCfg: c }));
+      toast("Réglages enregistrés", "ok");
+      onClose();
+    } catch (x) { toast((x as Error).message, "err"); } finally { setBusy(false); }
+  };
+  const num = (k: keyof FormCfg, max: number, label: string) => <input type="number" inputMode="numeric" min={0} max={max} value={c[k]} onChange={set(k)} aria-label={label} />;
+  return (
+    <Modal label="Réglages de la forme" onClose={onClose}>
+      <form className="co-fs" onSubmit={save}>
+        <h2>Ce que tu considères comme…</h2>
+        <p className="mut small">Calculé sur les parties classées (solo/duo et flex) des joueurs et leurs LP des 7 derniers jours. Mets 0 LP pour ne pas tenir compte des LP.</p>
+        <div className="co-fs-r"><span>Parties regardées</span><span>les {num("n", 20, "Nombre de parties regardées")} dernières, à juger à partir de {num("minGames", 20, "Parties minimum pour juger")} parties</span></div>
+        <fieldset className="co-fs-g f-ok">
+          <legend><i className="co-mood m-ok">En forme</i></legend>
+          <div className="co-fs-r"><span>Victoires</span><span>{num("goodW", 20, "Victoires pour être en forme")} ou plus sur {c.n}</span></div>
+          <div className="co-fs-r"><span>ou LP sur 7 jours</span><span>+{num("goodLp", 500, "LP gagnés pour être en forme")} ou plus</span></div>
+        </fieldset>
+        <fieldset className="co-fs-g f-ko">
+          <legend><i className="co-mood m-ko">En difficulté</i></legend>
+          <div className="co-fs-r"><span>Victoires</span><span>{num("badW", 20, "Victoires maximum en difficulté")} ou moins sur {c.n}</span></div>
+          <div className="co-fs-r"><span>ou LP sur 7 jours</span><span>−{num("badLp", 500, "LP perdus pour être en difficulté")} ou plus</span></div>
+        </fieldset>
+        <fieldset className="co-fs-g f-may">
+          <legend><i className="co-mood m-may">Inactif</i></legend>
+          <div className="co-fs-r"><span>Sans partie classée depuis</span><span>{num("idleDays", 60, "Jours sans partie avant inactif")} jours</span></div>
+        </fieldset>
+        {err && <p className="co-fs-err" role="alert">{err}</p>}
+        <div className="co-fs-a">
+          <button type="button" className="lnk" onClick={() => setC(FORM_DEFAULT)}>Valeurs par défaut</button>
+          <span />
+          <button type="button" onClick={onClose}>Annuler</button>
+          <button type="submit" className="pri" disabled={!!err || busy}>Enregistrer</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
