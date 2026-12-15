@@ -66,7 +66,7 @@ export function BanSim() {
       <div className="bs-main">
         <section className="pp-card">
           <div className="bs-bans">
-            <h2>Et s’ils bannissent… <small>· clique un champion ci-dessous pour le bannir ou le rendre</small></h2>
+            <h2>Simulateur de bans</h2>
             <div className="bs-slots" aria-label="Bans adverses">
               <b>Bans adverses</b>
               {Array.from({ length: MAX_BANS }, (_, i) => {
@@ -92,10 +92,7 @@ export function BanSim() {
             {left.map((r) => <RoleCard key={r.pid} r={r} isBanned={isBanned} onBan={toggle} onEdit={() => setEdit(r.pid)} />)}
           </div>
           <div className="bs-legend">
-            <span>S/A : sûr en blind</span>
-            <span><b className="bs-star">★</b> S, signature : attire les bans</span>
-            <span>B : jouable, à confirmer</span>
-            <span>Les rangées C et « à éviter » ne comptent pas en draft.</span>
+            <span>S : signature · A : confort · B : jouable. S et A comptent comme sûrs en blind ; C et « à éviter » ne comptent pas en draft.</span>
           </div>
         </section>
       </div>
@@ -110,17 +107,22 @@ export function BanSim() {
 }
 
 function RoleCard({ r, isBanned, onBan, onEdit }: { r: RoleLeft; isBanned: (c: string) => boolean; onBan: (c: string) => void; onEdit: () => void }) {
-  const ch = (e: PoolEntry, safe: boolean) => {
+  const ch = (e: PoolEntry) => {
     const out = isBanned(e.champ);
-    const label = `${e.champ} (${e.tier === "S" ? "S, signature" : e.tier})${out ? " : banni, cliquer pour le rendre" : " : cliquer pour le bannir"}`;
+    const label = `${e.champ} (${e.tier})${out ? " : banni, cliquer pour le rendre" : " : cliquer pour le bannir"}`;
     return (
-      <button key={e.champ} type="button" className={"bs-ch" + (safe ? " safe" : "") + (out ? " out" : "")} title={label} aria-label={label} aria-pressed={out} onClick={() => onBan(e.champ)}>
-        {e.tier === "S" && <i className="bs-star" aria-hidden="true">★</i>}
+      <button key={e.champ} type="button" className={"bs-ch" + (out ? " out" : "")} title={label} aria-label={label} aria-pressed={out} onClick={() => onBan(e.champ)}>
         <Badge c={e.champ} />
         <span>{e.champ}</span>
       </button>
     );
   };
+  // Une section par niveau ; les cartes partagent les mêmes lignes (subgrid), donc S, A et B sont alignés d'un poste à l'autre.
+  const grp = (t: "S" | "A" | "B", list: PoolEntry[]) => (
+    <div className="bs-grp"><small>{t}</small>
+      <div className="bs-cg">{list.length ? list.map(ch) : <span className="mut small">—</span>}</div>
+    </div>
+  );
   const st = r.safe.length ? r.status : "danger";
   return (
     <div className={`bs-rc ${st}`}>
@@ -132,12 +134,9 @@ function RoleCard({ r, isBanned, onBan, onEdit }: { r: RoleLeft; isBanned: (c: s
         {Array.from({ length: 5 }, (_, i) => <i key={i} className={i < r.safeLeft.length ? "f" : ""} />)}
       </div>
       <div className="bs-rst"><span><b>{r.safeLeft.length}</b> sûr{r.safeLeft.length > 1 ? "s" : ""} (S/A)</span><span><b>{r.bLeft.length}</b> en B</span></div>
-      <div className="bs-grp"><small>S / A · blind sûr</small>
-        <div className="bs-cg">{r.safe.length ? r.safe.map((e) => ch(e, true)) : <span className="mut small">Rien en S ou A</span>}</div>
-      </div>
-      <div className="bs-grp"><small>B · jouable</small>
-        <div className="bs-cg">{r.b.length ? r.b.map((e) => ch(e, false)) : <span className="mut small">—</span>}</div>
-      </div>
+      {grp("S", r.safe.filter((e) => e.tier === "S"))}
+      {grp("A", r.safe.filter((e) => e.tier === "A"))}
+      {grp("B", r.b)}
       <button type="button" className="bs-edit" onClick={onEdit}>Modifier le pool</button>
     </div>
   );
