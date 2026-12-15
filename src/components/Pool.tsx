@@ -2,7 +2,7 @@
  * Pool de champions d'un joueur en tier list (Stats > joueur, et Espace coach > Pools et bans) :
  * rangées S (signature), A (confort), B (jouable), C (apprentissage), à éviter ; l'ordre dans une rangée compte.
  * Chaque tuile porte ses repères (dernière game, méta pro, à revoir) et un chiffre (scrim ou soloQ).
- * Rangée « À classer » : joués en soloQ au poste, en maîtrise ou méta pro, absents du pool.
+ * Rangée « À classer » : champions jouables au poste, absents du pool (ceux déjà joués et la méta pro en premier).
  * Panneau latéral : chiffres du champion, alertes, note. Le joueur gère le sien ; le coach gère celui de tous
  * (glisser-déposer, touches 1 à 5 pour le niveau, flèches pour l'ordre, Suppr pour retirer).
  */
@@ -14,6 +14,7 @@ import { canonChamp, champById, champByKey } from "../lib/dd";
 import { atRole, buildMeta, mergeProfiles, metaKey, metaOf, ROLE_LIST, type ChampStat, type MetaIndex, type Profile, type ProMeta } from "../lib/prep";
 import { loadProfiles, peekProfiles, progText, type Progress } from "../lib/soloq";
 import { plRows } from "../lib/stats";
+import { playableAt } from "../lib/champRoles";
 import { placeIn, poolAlerts, poolOf, shiftIn, TIERS, tierInfo, type ChampFacts } from "../lib/pool";
 import type { PoolEntry, PoolTier } from "../lib/types";
 import { SkTiles } from "./Skeleton";
@@ -90,17 +91,20 @@ export function PoolCard({ pid, solo: shared }: { pid: string; solo?: Solo }) {
     return { sc, sq: sq ? { n: sq.n, w: sq.w } : undefined, last, mastery: ms?.pts, meta: metaOf(meta, champ)?.pro };
   };
 
-  // À classer : joués en soloQ au poste, gros scores de maîtrise, méta pro du poste, absents du pool.
+  // À classer : tous les champions jouables au poste du joueur et absents du pool. D'abord ceux qu'il joue déjà
+  // (soloQ au poste, maîtrise) et la méta pro du poste, avec leurs chiffres ; puis les autres, par ordre alphabétique.
   const cands = useMemo<Cand[]>(() => {
     const inPool = new Set(pool.map((e) => metaKey(e.champ)));
     const out: Cand[] = [];
     const add = (champ: string, why: string) => { const k = metaKey(champ); if (!champ || inPool.has(k) || out.some((x) => metaKey(x.champ) === k)) return; out.push({ champ, why }); };
     (R?.champs || []).filter((c) => c.n >= 3).slice(0, 10).forEach((c) => add(champById(c.c), `${c.n} games · ${pct(c)} %`));
     (solo.profile?.mastery || []).slice(0, 6).filter((x) => x.pts >= 50000).slice(0, 3).forEach((x) => add(champByKey(x.id), `${kPts(x.pts)} pts de maîtrise`));
-    const ri = ROLE_LIST.indexOf(pl?.role || "");
+    const role = pl?.role || "";
+    const ri = ROLE_LIST.indexOf(role);
     if (ri >= 0) [...meta.values()].filter((m) => m.pro >= 0.25 && m.roles[ri] >= 0.3).sort((a, b) => b.pro - a.pro).slice(0, 3)
       .forEach((m) => add(m.name, `méta pro · ${Math.round(m.pro * 100)} %`));
-    return out.slice(0, 14);
+    playableAt(role).forEach((c) => add(canonChamp(c) || c, `jouable ${role}`));
+    return out;
   }, [pool, R, solo.profile, meta, pl?.role]);
 
   const save = async (next: PoolEntry[]) => {
@@ -326,7 +330,7 @@ function ToSort({ pl, solo, R, cands, edit, cur, dnd, onSel }: {
   }
   return (
     <div className="pt-res">
-      <h3>À classer <small>· joués en soloQ au poste, en maîtrise ou méta pro, absents du pool.{edit ? " Glisse-les dans une rangée." : ""}</small></h3>
+      <h3>À classer <small>· champions jouables au poste et absents du pool, ceux que le joueur joue déjà en premier.{edit ? " Glisse-les dans une rangée." : ""}</small></h3>
       {status}
       {cands.length > 0 ? (
         <ul className="pt-tiles">
