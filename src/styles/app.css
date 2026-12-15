@@ -1961,3 +1961,124 @@ section.nt-ctx { margin-bottom: 14px; }
   .nt-filters .seg { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
   .nt-filters .seg button { white-space: nowrap; }
 }
+
+/* ==================================================================
+   Densité selon l'écran
+   L'interface a été dessinée pour un écran 2K (environ 2560 x 1300 px utiles dans le navigateur).
+   Sur un écran 1080p (environ 1920 x 950 px utiles, ou 1536 x 730 px avec la mise à l'échelle
+   Windows à 125 %), les mêmes tailles prennent trop de hauteur : bandeaux, chiffres clés,
+   marges et tableaux de game ne tiennent plus à l'écran.
+   Une seule échelle de tailles, en trois paliers :
+   - grand écran (par défaut) : rendu 2K d'origine, inchangé ;
+   - palier 1 : largeur ≤ 1600 px ou hauteur ≤ 1000 px (1080p à 100 %) ;
+   - palier 2 : largeur ≤ 1366 px ou hauteur ≤ 780 px (1080p à 125 %, petits portables).
+   Le téléphone (≤ 760 px) garde sa mise en page dédiée : ces réglages ne s'y appliquent pas.
+   Seules les dimensions changent : couleurs, polices et style restent ceux du thème.
+   ================================================================== */
+:root {
+  --d-fs: 15px;          /* texte courant */
+  --d-main-x: 22px;      /* marges de la page */
+  --d-main-y: 22px;
+  --d-top-y: 10px;       /* en-tête */
+  --d-h1: 28px;
+  --d-h2-top: 26px;      /* espace au-dessus d'un titre de section */
+  --d-gap: 14px;         /* espace entre cartes */
+  --d-card: 16px;        /* intérieur des cartes */
+  --d-hero-y: 24px;      /* bandeaux (équipe, joueur, coach, planning) */
+  --d-hero-x: 26px;
+  --d-hero-h1: 34px;
+  --d-crest: 84px;       /* blason d'équipe, portrait joueur */
+  --d-ring: 96px;        /* anneau de winrate */
+  --d-ring-fs: 22px;
+  --d-kpi: 32px;         /* chiffres clés */
+  --d-kpi-y: 14px;
+  --d-kpi-x: 16px;
+  --d-row-y: 10px;       /* ligne joueur du tableau de game */
+  --d-row-gap: 8px;
+  --d-pt-w: 84px;        /* portrait du champion */
+  --d-pt-h: 62px;
+  --d-ico: 26px;         /* items, sorts, runes */
+  --d-lh-row: 1.45;      /* interligne nom / KDA du tableau de game */
+}
+@media (max-width: 1600px), (max-height: 1000px) {
+  :root {
+    --d-fs: 14.5px; --d-main-x: 20px; --d-main-y: 16px; --d-top-y: 8px; --d-h1: 26px; --d-h2-top: 20px;
+    --d-gap: 12px; --d-card: 14px; --d-hero-y: 18px; --d-hero-x: 22px; --d-hero-h1: 30px;
+    --d-crest: 72px; --d-ring: 84px; --d-ring-fs: 20px; --d-kpi: 28px; --d-kpi-y: 12px; --d-kpi-x: 14px;
+    --d-row-y: 6px; --d-row-gap: 4px; --d-pt-w: 76px; --d-pt-h: 54px; --d-ico: 24px; --d-lh-row: 1.3;
+  }
+}
+@media (max-width: 1366px), (max-height: 780px) {
+  :root {
+    --d-fs: 14px; --d-main-x: 18px; --d-main-y: 12px; --d-top-y: 6px; --d-h1: 24px; --d-h2-top: 16px;
+    --d-gap: 10px; --d-card: 12px; --d-hero-y: 14px; --d-hero-x: 18px; --d-hero-h1: 26px;
+    --d-crest: 60px; --d-ring: 72px; --d-ring-fs: 18px; --d-kpi: 25px; --d-kpi-y: 10px; --d-kpi-x: 12px;
+    --d-row-y: 4px; --d-row-gap: 3px; --d-pt-w: 68px; --d-pt-h: 48px; --d-ico: 22px; --d-lh-row: 1.25;
+  }
+}
+
+@media (min-width: 761px) {
+  body { font-size: var(--d-fs); }
+
+  /* Page et en-tête : la colonne reste à 1240 px au plus (pas d'étirement sur grand écran) */
+  #root main { padding: var(--d-main-y) var(--d-main-x); }
+  .top { padding-top: var(--d-top-y); padding-bottom: var(--d-top-y); }
+  h1 { font-size: var(--d-h1); }
+  h2 { margin-top: var(--d-h2-top); }
+  .bar2 { margin-bottom: calc(var(--d-gap) + 2px); }
+
+  /* Cartes et grilles de cartes */
+  .pn, .card { padding: var(--d-card); }
+  .card { margin-bottom: calc(var(--d-gap) - 2px); }
+  .pp-card { padding: var(--d-card) calc(var(--d-card) + 2px); }
+  .pp-two, .dn-g, .oj-grid, .co-grid, .co-col, .co-nx { gap: var(--d-gap); }
+  .pp-kpis, .pp-cols, .tk-grid, .ds-g, .oj-pl-g { gap: calc(var(--d-gap) - 2px); }
+  .pp-kpis, .pp-two, .dn-g { margin-bottom: var(--d-gap); }
+  .hb-row { gap: calc(var(--d-gap) + 2px); margin-top: calc(var(--d-gap) + 2px); }
+  .stabs { margin-bottom: var(--d-gap); }
+
+  /* Chiffres clés */
+  .pp-k { padding: var(--d-kpi-y) var(--d-kpi-x); }
+  .pp-k b { font-size: var(--d-kpi); }
+  .tk-kda { font-size: var(--d-kpi); }
+  .kpi b { font-size: calc(var(--d-kpi) - 6px); }
+
+  /* Bandeaux : équipe (Aperçu), joueur (Stats), coach, planning */
+  .hero2 { padding: var(--d-hero-y) var(--d-hero-x); }
+  .h2-crest { width: var(--d-crest); height: var(--d-crest); font-size: calc(var(--d-crest) * .4); border-radius: calc(var(--d-crest) * .28); }
+  .h2-tx h1 { font-size: var(--d-hero-h1); }
+  .h2-ro { margin-top: calc(var(--d-gap) - 4px); }
+  .h2-fm { margin-top: calc(var(--d-gap) - 2px); }
+  .pp-hero { padding: calc(var(--d-hero-y) - 2px) var(--d-hero-x); margin-bottom: var(--d-gap); }
+  .pp-id h1 { font-size: calc(var(--d-hero-h1) - 2px); }
+  .pp-av .pp-img, .pp-av .pp-pi { width: calc(var(--d-crest) + 12px) !important; height: calc(var(--d-crest) + 12px) !important; }
+  .pp-ring, .pp-ring svg { width: var(--d-ring); height: var(--d-ring); }
+  .pp-ring b { font-size: var(--d-ring-fs); }
+  .co-hero { padding: calc(var(--d-hero-y) - 2px) calc(var(--d-hero-x) - 2px); }
+  .co-crest { width: calc(var(--d-crest) * .76); height: calc(var(--d-crest) * .76); }
+  .co-hi h1 { font-size: calc(var(--d-hero-h1) - 8px); }
+  .pz { padding: calc(var(--d-hero-y) - 4px) calc(var(--d-hero-x) - 4px) calc(var(--d-hero-y) - 8px); }
+  .pz-top, .pz-hero { margin-bottom: var(--d-gap); }
+
+  /* Listes de séries (Scrims, Tournois) */
+  .sc2 > summary { padding-top: calc(var(--d-card) - 4px); padding-bottom: calc(var(--d-card) - 4px); }
+  .sc2 > :not(summary) { margin-bottom: calc(var(--d-gap) - 2px); }
+  .lz > .gtabs { margin-bottom: calc(var(--d-gap) - 2px); }
+
+  /* Tableau de game : les 5 lignes doivent tenir à l'écran */
+  .hf.wb { padding: var(--d-row-y) 14px; row-gap: var(--d-row-gap); }
+  .hf.wb .pt { width: var(--d-pt-w); height: var(--d-pt-h); }
+  .hf.wb { grid-template-columns: var(--d-pt-w) auto minmax(0, 1fr) auto; }
+  .hf.wb.r { grid-template-columns: auto minmax(0, 1fr) auto var(--d-pt-w); }
+  .hf.wb .nm b, .hf.wb .nm span, .hf.wb .kd b, .hf.wb .kd span { line-height: var(--d-lh-row); }
+  .itm, .lo-i { width: var(--d-ico); height: var(--d-ico); }
+
+  /* Bloc-notes flottant : reste dans la fenêtre sur les écrans peu hauts */
+  .np-t { height: min(260px, 30vh); min-height: min(220px, 24vh); }
+  .np-o.open { max-height: min(52vh, calc(100vh - 420px)); }
+}
+
+/* Petits écrans de bureau et tablettes à l'horizontale : la ligne d'une série passe sur deux lignes au lieu de déborder */
+@media (min-width: 761px) and (max-width: 1000px) {
+  .sc2 > summary { flex-wrap: wrap; row-gap: 6px; }
+}
