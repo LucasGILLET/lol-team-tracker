@@ -279,12 +279,12 @@ export function suggestBans(list: { name: string; prio: Priority[] }[], k = 5): 
 }
 
 // ------------------------------------------------------------------ champions disputés
-export interface ContestSide { who: string; n: number; w: number; score: number; /** Vient de notre pool confort (pas de ses games). */ pool?: boolean }
+export interface ContestSide { who: string; n: number; w: number; score: number; /** Vient de notre pool sûr, S ou A (pas de ses games). */ pool?: boolean }
 export interface Contested { c: string; us: ContestSide; them: ContestSide; meta: number; advice: string; score: number }
 
 /**
  * Champions que les deux équipes veulent : dans les picks prioritaires des deux côtés
- * (ou dans notre pool confort). Classés par méta et par l'envie des deux équipes.
+ * (ou dans notre pool sûr : S et A). Classés par méta et par l'envie des deux équipes.
  */
 export function contested(
   us: { name: string; prio: Priority[]; comfort?: string[] }[],

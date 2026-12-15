@@ -111,7 +111,20 @@ describe("revue, bilan d'objectif et pool", () => {
     const r = await call("PUT", `/api/players/${pid}/pool`, { pool: [{ champ: "Ahri", tier: "confort" }, { champ: "ahri", tier: "eviter" }] });
     expect(r.status).toBe(200);
     const pl = (await call("GET", "/api/state")).data.players[0];
-    expect(pl.pool).toEqual([{ champ: "Ahri", tier: "confort", note: "" }]);
+    // Ancien niveau envoyé : converti (confort → A) et enregistré sous sa nouvelle forme.
+    expect(pl.pool).toEqual([{ champ: "Ahri", tier: "A", note: "" }]);
+  });
+  it("enregistre la tier list dans l'ordre et convertit les anciens niveaux restés en base", async () => {
+    const pid = (await call("GET", "/api/state")).data.players[1].id;
+    const pool = [{ champ: "Vi", tier: "S" }, { champ: "Sejuani", tier: "A" }, { champ: "Gragas", tier: "B", note: "flex top" }, { champ: "Nidalee", tier: "C" }];
+    expect((await call("PUT", `/api/players/${pid}/pool`, { pool })).status).toBe(200);
+    expect((await call("GET", "/api/state")).data.players[1].pool.map((e: { champ: string }) => e.champ)).toEqual(["Vi", "Sejuani", "Gragas", "Nidalee"]);
+    expect((await call("PUT", `/api/players/${pid}/pool`, { pool: [{ champ: "Vi", tier: "Z" }] })).status).toBe(400);
+    // Données d'avant la tier list, écrites directement en base.
+    await (await db()).query("update players set pool = $2::jsonb where id = $1",
+      [pid, JSON.stringify([{ champ: "Vi", tier: "confort", note: "" }, { champ: "Lee Sin", tier: "apprentissage", note: "" }, { champ: "Shaco", tier: "eviter", note: "" }])]);
+    expect((await call("GET", "/api/state")).data.players[1].pool).toEqual([
+      { champ: "Vi", tier: "A", note: "" }, { champ: "Lee Sin", tier: "C", note: "" }, { champ: "Shaco", tier: "eviter", note: "" }]);
   });
 });
 

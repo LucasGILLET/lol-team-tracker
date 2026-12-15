@@ -96,3 +96,24 @@ export const ChampGoalZ = z.object({
   })).max(8, "8 champions au plus"),
 }).refine((g) => Math.abs(g.start - Date.parse(g.week + "T00:00:00Z")) <= 15 * 3600e3, { message: "début de semaine incohérent", path: ["start"] });
 export type ChampGoalIn = z.infer<typeof ChampGoalZ>;
+
+/**
+ * Niveau d'un champion du pool (tier list) : S, A, B, C ou « eviter ».
+ * Les anciens niveaux sont acceptés et convertis : confort → A, apprentissage → C (on écrit toujours les nouveaux).
+ */
+export const POOL_TIERS = ["S", "A", "B", "C", "eviter"] as const;
+const OLD_TIERS: Record<string, (typeof POOL_TIERS)[number]> = { confort: "A", apprentissage: "C" };
+export const PoolTierZ = z.preprocess((v) => (typeof v === "string" && OLD_TIERS[v]) || v, z.enum(POOL_TIERS));
+export const PoolEntryZ = z.object({
+  champ: z.string().trim().min(1).max(40),
+  tier: PoolTierZ,
+  note: z.string().trim().max(300).default(""),
+});
+export const PoolZ = z.array(PoolEntryZ).max(60);
+export type PoolEntryIn = z.infer<typeof PoolEntryZ>;
+
+/** Pool lu en base : niveaux convertis, entrées illisibles ignorées (jamais d'erreur à la lecture). */
+export function readPool(raw: unknown): PoolEntryIn[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((x) => { const r = PoolEntryZ.safeParse(x); return r.success ? [r.data] : []; });
+}

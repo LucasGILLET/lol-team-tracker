@@ -110,7 +110,8 @@ alter table games add column if not exists review jsonb;
 -- Bilan de l'objectif du scrim : atteint (yes), en partie (partial) ou non (no), et une note.
 alter table series add column if not exists goal_ok text not null default '';
 alter table series add column if not exists goal_note text not null default '';
--- Pool de champions d'un joueur : confort, en apprentissage, à éviter.
+-- Pool de champions d'un joueur en tier list : [{ champ, tier (S, A, B, C, eviter), note }], dans l'ordre.
+-- Les anciens niveaux (confort, apprentissage) sont convertis à la lecture (server/validation.ts).
 alter table players add column if not exists pool jsonb not null default '[]';
 -- Comptes secondaires d'un joueur (Riot ID) et son icône d'invocateur (lue chez Riot).
 alter table players add column if not exists alts jsonb not null default '[]';

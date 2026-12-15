@@ -1,129 +1,346 @@
 /**
- * Pool de champions d'un joueur (Stats > joueur) : confort, en apprentissage, à éviter,
- * avec ses résultats sur chaque champion. Le joueur gère le sien ; le coach gère celui de tous (glisser-déposer).
+ * Pool de champions d'un joueur en tier list (Stats > joueur, et Espace coach > Pools et bans) :
+ * rangées S (signature), A (confort), B (jouable), C (apprentissage), à éviter ; l'ordre dans une rangée compte.
+ * Chaque tuile porte ses repères (dernière game, méta pro, à revoir) et un chiffre (scrim ou soloQ).
+ * Rangée « À classer » : joués en soloQ au poste, en maîtrise ou méta pro, absents du pool.
+ * Panneau latéral : chiffres du champion, alertes, note. Le joueur gère le sien ; le coach gère celui de tous
+ * (glisser-déposer, touches 1 à 5 pour le niveau, flèches pour l'ordre, Suppr pour retirer).
  */
-import { useEffect, useRef, useState } from "react";
-import { api } from "../lib/api";
+import "../styles/pools.css";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError } from "../lib/api";
 import { useApp } from "../lib/ctx";
-import { canonChamp, champById } from "../lib/dd";
-import { atRole, mergeProfiles, metaKey, type ChampStat, type Profile } from "../lib/prep";
+import { canonChamp, champById, champByKey } from "../lib/dd";
+import { atRole, buildMeta, mergeProfiles, metaKey, metaOf, ROLE_LIST, type ChampStat, type MetaIndex, type Profile, type ProMeta } from "../lib/prep";
 import { loadProfiles, peekProfiles, progText, type Progress } from "../lib/soloq";
-import { SkTiles } from "./Skeleton";
-import { ApiError } from "../lib/api";
 import { plRows } from "../lib/stats";
+import { placeIn, poolAlerts, poolOf, shiftIn, TIERS, tierInfo, type ChampFacts } from "../lib/pool";
 import type { PoolEntry, PoolTier } from "../lib/types";
+import { SkTiles } from "./Skeleton";
 import { Badge } from "./Champ";
 import { ChampInput } from "./ChampInput";
 
-const TIERS: { k: PoolTier; l: string; d: string }[] = [
-  { k: "confort", l: "Confort", d: "Prêt à le jouer en match" },
-  { k: "apprentissage", l: "En apprentissage", d: "À travailler en scrim" },
-  { k: "eviter", l: "À éviter", d: "Pas en ce moment" },
-];
+const DAY = 864e5;
+const NUM_KEY = "pool-num";
+type Num = "scrim" | "solo" | "none";
+const MAX = 60;
+
+// ------------------------------------------------------------------ méta pro (partagée par les écrans du pool)
+let metaP: Promise<ProMeta | null> | null = null;
+let metaV: ProMeta | null | undefined;
+/** Méta pro (Leaguepedia, gardée 12 h par le serveur), lue une fois par session ; null si indisponible. */
+export function useProMeta(): ProMeta | null | undefined {
+  const [m, setM] = useState(metaV);
+  useEffect(() => {
+    metaP ||= api<ProMeta>("GET", "/api/prep/meta").catch(() => null).then((x) => (metaV = x));
+    let on = true;
+    void metaP.then((x) => { if (on) setM(x); });
+    return () => { on = false; };
+  }, []);
+  return m;
+}
+
+/** Repère de récence : moins de 7 jours, 7 à 21 jours, plus de 21 jours. */
+const dotOf = (d?: number) => (d == null ? "" : d < 7 ? "d0" : d <= 21 ? "d1" : "d2");
+const agoD = (d: number) => (d <= 0 ? "aujourd’hui" : d === 1 ? "hier" : `il y a ${d} j`);
+const pct = (x: { n: number; w: number }) => Math.round((100 * x.w) / x.n);
+const kPts = (p: number) => (p >= 1e6 ? `${(p / 1e6).toFixed(1).replace(".", ",")} M` : `${Math.round(p / 1000)} k`);
+
+interface Facts extends ChampFacts { mastery?: number; meta?: number }
+interface Cand { champ: string; why: string }
 
 export function PoolCard({ pid, solo: shared }: { pid: string; solo?: Solo }) {
   const { S, me, can, patchState, toast, reload } = useApp();
   const pl = S.players.find((p) => p.id === pid);
-  const pool = pl?.pool || [];
+  const pool = useMemo(() => poolOf(pl), [pl]);
   const edit = can("coach") || me.playerId === pid;
-  const [champ, setChamp] = useState("");
-  const [tier, setTier] = useState<PoolTier>("confort");
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<string | null>(null);
+  const [num, setNumS] = useState<Num>(() => (localStorage.getItem(NUM_KEY) as Num) || "scrim");
+  const setNum = (n: Num) => { setNumS(n); try { localStorage.setItem(NUM_KEY, n); } catch { /* stockage indisponible */ } };
   // Après une mise à jour, l'icône d'invocateur a pu changer : les données de l'équipe sont relues.
-  // La page du joueur partage sa lecture soloQ (rang, bouton « Mettre à jour » du haut) ; sinon on lit ici.
+  // La page du joueur partage sa lecture soloQ ; sinon (Espace coach) on lit ici.
   const own = useSoloQ(shared || !pl?.riotId ? [] : [pl.riotId, ...(pl.alts || [])], S.region, () => void reload());
   const solo = shared || own;
-  if (!pl || (!pool.length && !edit)) return null;
-  // SoloQ du joueur à son poste (tous ses comptes), par champion.
-  const R = solo.profile ? atRole(solo.profile, pl.role) : null;
-  const soloOf = new Map<string, ChampStat>((R?.champs || []).map((c) => [metaKey(champById(c.c)), c]));
+  const pro = useProMeta();
+  const meta = useMemo<MetaIndex>(() => buildMeta(pro || null, S).index, [pro, S]);
+  const box = useRef<HTMLDivElement>(null);
 
-  // Résultats du joueur sur chaque champion (selon les filtres de la page).
-  const st: Record<string, { n: number; w: number }> = {};
-  plRows(S, pid).forEach((r) => { const o = (st[r.p.champ] ||= { n: 0, w: 0 }); o.n++; if (r.win) o.w++; });
+  // SoloQ du joueur à son poste (tous ses comptes), par champion ; scrims et matchs (selon les filtres de la page).
+  const R = solo.profile ? atRole(solo.profile, pl?.role) : null;
+  const soloOf = useMemo(() => new Map<string, ChampStat>((R?.champs || []).map((c) => [metaKey(champById(c.c)), c])), [R]);
+  const scrim = useMemo(() => {
+    const m = new Map<string, { n: number; w: number; last: string }>();
+    plRows(S, pid).forEach((r) => {
+      const k = metaKey(r.p.champ), o = m.get(k) || { n: 0, w: 0, last: "" };
+      o.n++; if (r.win) o.w++; if (r.s.date > o.last) o.last = r.s.date;
+      m.set(k, o);
+    });
+    return m;
+  }, [S, pid]);
+  const mastery = useMemo(() => new Map((solo.profile?.mastery || []).map((x) => [metaKey(champByKey(x.id)), x])), [solo.profile]);
+  const soloReady = solo.state === "done" && !!R;
+
+  const factsOf = (champ: string): Facts => {
+    const k = metaKey(champ), sc = scrim.get(k), sq = soloOf.get(k), ms = mastery.get(k);
+    const days = [sc?.last ? Math.floor((Date.now() - new Date(sc.last + "T12:00:00").getTime()) / DAY) : null,
+      sq?.last ? Math.floor((Date.now() - sq.last) / DAY) : null].filter((x): x is number => x != null);
+    // La récence ne compte que si la soloQ est lue (sinon un champion joué en soloQ paraîtrait abandonné).
+    const last = days.length ? Math.max(0, Math.min(...days)) : soloReady ? 99 : undefined;
+    return { sc, sq: sq ? { n: sq.n, w: sq.w } : undefined, last, mastery: ms?.pts, meta: metaOf(meta, champ)?.pro };
+  };
+
+  // À classer : joués en soloQ au poste, gros scores de maîtrise, méta pro du poste, absents du pool.
+  const cands = useMemo<Cand[]>(() => {
+    const inPool = new Set(pool.map((e) => metaKey(e.champ)));
+    const out: Cand[] = [];
+    const add = (champ: string, why: string) => { const k = metaKey(champ); if (!champ || inPool.has(k) || out.some((x) => metaKey(x.champ) === k)) return; out.push({ champ, why }); };
+    (R?.champs || []).filter((c) => c.n >= 3).slice(0, 10).forEach((c) => add(champById(c.c), `${c.n} games · ${pct(c)} %`));
+    (solo.profile?.mastery || []).slice(0, 6).filter((x) => x.pts >= 50000).slice(0, 3).forEach((x) => add(champByKey(x.id), `${kPts(x.pts)} pts de maîtrise`));
+    const ri = ROLE_LIST.indexOf(pl?.role || "");
+    if (ri >= 0) [...meta.values()].filter((m) => m.pro >= 0.25 && m.roles[ri] >= 0.3).sort((a, b) => b.pro - a.pro).slice(0, 3)
+      .forEach((m) => add(m.name, `méta pro · ${Math.round(m.pro * 100)} %`));
+    return out.slice(0, 14);
+  }, [pool, R, solo.profile, meta, pl?.role]);
 
   const save = async (next: PoolEntry[]) => {
-    const prev = pool;
+    if (next.length > MAX) { toast(`${MAX} champions au plus dans un pool.`, "err"); return; }
+    const prev = pl?.pool;
     patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, pool: next } : p)) }));
     setBusy(true);
-    try { await api("PUT", `/api/players/${encodeURIComponent(pid)}/pool`, { pool: next }); }
+    try { await api("PUT", `/api/players/${encodeURIComponent(pid)}/pool`, { pool: next.map((e) => ({ champ: e.champ, tier: e.tier, note: e.note || "" })) }); }
     catch (e) {
       patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, pool: prev } : p)) }));
       toast((e as Error).message, "err");
     } finally { setBusy(false); }
   };
-  const add = () => {
-    const c = canonChamp(champ.trim());
-    if (!c) return;
-    void save([...pool.filter((x) => x.champ.toLowerCase() !== c.toLowerCase()), { champ: c, tier }]);
-    setChamp("");
+  const setTier = (champ: string, t: PoolTier, before?: string) => {
+    const cur = pool.find((y) => metaKey(y.champ) === metaKey(champ));
+    if (cur && cur.tier === t && !before) return;
+    void save(placeIn(pool, champ, t, before));
+    setSel(cur?.champ || champ);
+  };
+  const remove = (champ: string) => { void save(pool.filter((y) => y.champ !== champ)); if (sel === champ) setSel(null); };
+  const setNote = (champ: string, note: string) => void save(pool.map((y) => (y.champ === champ ? { ...y, note: note.trim() } : y)));
+  const dnd = useDrag(edit && !busy, (c, t, before) => setTier(c, t, before));
+
+  // Sélection par défaut : le premier champion de la rangée la plus haute.
+  const ordered = TIERS.flatMap((t) => pool.filter((e) => e.tier === t.k));
+  const cur = sel ?? ordered[0]?.champ ?? null;
+  const curE = cur ? pool.find((e) => e.champ === cur) : undefined;
+  const curC = !curE && cur ? cands.find((c) => c.champ === cur) : undefined;
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!edit || !cur || (e.target as HTMLElement).closest("input, textarea, select")) return;
+    refocus.current = true;
+    const i = Number(e.key);
+    if (i >= 1 && i <= 5) { e.preventDefault(); setTier(cur, TIERS[i - 1].k); return; }
+    if (!curE) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const next = shiftIn(pool, curE.champ, e.key === "ArrowLeft" ? -1 : 1);
+      if (next !== pool) void save(next);
+    } else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(curE.champ); }
+  };
+  // Après un changement au clavier, le focus reste sur la tuile choisie (elle a pu changer de rangée).
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || !cur || !box.current) return;
+    refocus.current = false;
+    if ((document.activeElement as HTMLElement | null)?.closest("input, textarea, select, button")) return;
+    box.current.querySelector<HTMLElement>(`[data-champ="${CSS.escape(cur)}"]`)?.focus({ preventScroll: true });
+  });
+  if (!pl || (!pool.length && !edit)) return null;
+
+  const stat = (f: Facts) => {
+    if (num === "none") return null;
+    const x = num === "scrim" ? f.sc : f.sq;
+    if (!x || !x.n) return <span className="pt-st mut">–</span>;
+    return <span className="pt-st">{x.n} · <em className={x.w / x.n >= 0.5 ? "g" : "r"}>{pct(x)} %</em></span>;
   };
 
-  /** Dépose `champ` dans la catégorie `t`, avant `before` (sinon à la fin). */
-  const drop = (champ: string, t: PoolTier, before?: string) => {
-    const k = metaKey(champ);
-    const cur = pool.find((y) => metaKey(y.champ) === k);
-    if (cur && cur.tier === t && !before) return;
-    const rest = pool.filter((y) => metaKey(y.champ) !== k);
-    const item: PoolEntry = { ...(cur || {}), champ: cur?.champ || champ, tier: t };
-    const at = before ? rest.findIndex((y) => y.champ === before) : -1;
-    void save(at < 0 ? [...rest, item] : [...rest.slice(0, at), item, ...rest.slice(at)]);
-  };
-  const dnd = useDrag(edit && !busy, drop);
-  const move = (x: PoolEntry, d: number) => {
-    const i = TIERS.findIndex((t) => t.k === x.tier) + d;
-    if (i >= 0 && i < TIERS.length) drop(x.champ, TIERS[i].k);
+  const tile = (e: PoolEntry) => {
+    const f = factsOf(e.champ), al = poolAlerts(e.tier, f);
+    const label = `${e.champ}, ${tierInfo(e.tier).l}${al.length ? `. À revoir : ${al[0].text}` : ""}`;
+    return (
+      <li key={e.champ} data-champ={e.champ} tabIndex={0} aria-label={label} title={label}
+        className={"pt-tile" + (cur === e.champ ? " sel" : "") + (dnd.dragging === e.champ ? " gone" : "") + (edit ? " mv" : "")}
+        onClick={() => setSel(e.champ)} onFocus={() => setSel(e.champ)} {...dnd.handlers(e.champ)}>
+        {f.last != null && <i className={"pt-dot " + dotOf(f.last)} title={f.last >= 99 ? "Pas joué en 3 mois" : `Dernière game ${agoD(f.last)}`} />}
+        {(f.meta || 0) >= 0.3 && <i className="pt-meta" title={`Pick méta pro (${Math.round((f.meta || 0) * 100)} % de présence)`}>◆</i>}
+        {al.length > 0 && <i className="pt-warn" title={al[0].text}>!</i>}
+        <Badge c={e.champ} />
+        <span className="pt-nm">{e.champ}</span>
+        {stat(f)}
+      </li>
+    );
   };
 
   return (
-    <div className="pp-card pool" style={{ marginBottom: 14 }}>
-      <div className="pool-top">
-        <h2>Pool de champions</h2>
-        {edit && <span className="mut small">Fais glisser un champion d’une colonne à l’autre{dnd.touch ? " (appui long)" : ""}.</span>}
-      </div>
-      <div className="pool-c">
-        {TIERS.map((t) => {
-          const l = pool.filter((x) => x.tier === t.k);
-          return (
-            <div key={t.k} className={"pool-t " + t.k + (dnd.over === t.k ? " over" : "")} data-tier={t.k}>
-              <div className="pool-h"><b>{t.l}<span className="pool-cnt">{l.length}</span></b><span className="mut small">{t.d}</span></div>
-              <ul>
-                {l.map((x) => {
-                  const o = st[x.champ], q = soloOf.get(metaKey(x.champ));
-                  const label = `${x.champ} (${t.l})`;
-                  return (
-                    <li key={x.champ} data-champ={x.champ} className={"pool-tile" + (dnd.dragging === x.champ ? " gone" : "") + (edit ? " mv" : "")}
-                      tabIndex={edit ? 0 : undefined} aria-label={edit ? `${label}. Flèches gauche et droite pour changer de catégorie.` : label}
-                      onKeyDown={edit ? (e) => { if (e.key === "ArrowRight") { e.preventDefault(); move(x, 1); } else if (e.key === "ArrowLeft") { e.preventDefault(); move(x, -1); } else if (e.key === "Delete") void save(pool.filter((y) => y.champ !== x.champ)); } : undefined}
-                      {...dnd.handlers(x.champ)}>
-                      <Badge c={x.champ} />
-                      <span className="pool-n"><b>{x.champ}</b>
-                        <small><i>Scrim</i>{o ? <>{o.n} · <em className={o.w / o.n >= 0.5 ? "g" : "r"}>{Math.round((100 * o.w) / o.n)} %</em></> : <span className="mut">–</span>}</small>
-                        {R && <small><i>SoloQ</i>{q ? <>{q.n} · <em className={q.w / q.n >= 0.5 ? "g" : "r"}>{Math.round((100 * q.w) / q.n)} %</em></> : <span className="mut">–</span>}</small>}
-                      </span>
-                      {edit && <button type="button" className="pool-x" disabled={busy} aria-label={`Retirer ${x.champ}`} title="Retirer du pool"
-                        onPointerDown={(e) => e.stopPropagation()} onClick={() => void save(pool.filter((y) => y.champ !== x.champ))}>✕</button>}
-                    </li>
-                  );
-                })}
-                {!l.length && <li className="pool-empty mut small">{edit ? "Glisse un champion ici" : "—"}</li>}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-      <RealPool pl={pl} pool={pool} solo={solo} R={R} edit={edit} busy={busy} dnd={dnd}
-        onSet={(champ, t) => void save([...pool.filter((y) => metaKey(y.champ) !== metaKey(champ)), { champ, tier: t }])} />
-      {edit && (
-        <form className="pool-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-          <ChampInput value={champ} onChange={setChamp} placeholder="Ajouter un champion" />
-          <select aria-label="Catégorie" value={tier} onChange={(e) => setTier(e.target.value as PoolTier)}>
-            {TIERS.map((u) => <option key={u.k} value={u.k}>{u.l}</option>)}
-          </select>
-          <button type="submit" className="pri" disabled={busy || !champ.trim()}>Ajouter</button>
-        </form>
-      )}
+    <div className="ptl" ref={box} onKeyDown={onKey}>
+      <section className="pp-card pt-main">
+        <div className="pt-top">
+          <h2>Pool de champions</h2>
+          <span className="mut small">Une rangée par niveau · le premier de la rangée est le plus sûr</span>
+          <span className="pt-sp" />
+          <span className="mut small">Chiffres :</span>
+          <span className="pt-seg" role="group" aria-label="Chiffres sous les champions">
+            {([["scrim", "Scrim"], ["solo", "SoloQ"], ["none", "Aucun"]] as [Num, string][]).map(([k, l]) => (
+              <button key={k} type="button" className={num === k ? "on" : ""} aria-pressed={num === k} onClick={() => setNum(k)}>{l}</button>
+            ))}
+          </span>
+          {edit && <AddForm busy={busy} onAdd={(c, t) => setTier(c, t)} />}
+        </div>
+        <div className="pt-rows">
+          {TIERS.map((t) => {
+            const l = pool.filter((x) => x.tier === t.k);
+            return (
+              <div key={t.k} className={`pt-row t-${t.k}` + (dnd.over === t.k ? " over" : "")} data-tier={t.k}>
+                <div className="pt-lab"><b>{t.mark}</b><span>{t.l} <i>{l.length}</i></span><small>{t.d}</small></div>
+                <ul className="pt-tiles">
+                  {l.map(tile)}
+                  {!l.length && <li className="pt-empty">{edit ? (dnd.touch ? "Appui long sur un champion puis glisse-le ici" : "Glisse un champion ici") : "—"}</li>}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+        <ToSort pl={pl} solo={solo} R={R} cands={cands} edit={edit} cur={cur} dnd={dnd} onSel={setSel} />
+        <div className="pt-legend">
+          <span><i className="pt-dot d0" />joué il y a moins de 7 j</span>
+          <span><i className="pt-dot d1" />7 à 21 j</span>
+          <span><i className="pt-dot d2" />plus de 21 j</span>
+          <span><b className="pt-meta-k">◆</b> pick méta pro</span>
+          <span><b className="pt-warn-k">!</b> à revoir (voir le panneau)</span>
+          {edit && <span>Touches <kbd>1</kbd>…<kbd>5</kbd> pour le niveau</span>}
+        </div>
+      </section>
+      <aside className="pp-card pt-insp" aria-live="polite">
+        {curE ? <Inspector key={curE.champ} e={curE} f={factsOf(curE.champ)} who={`${pl.name} · ${pl.role}`} edit={edit} busy={busy}
+          onTier={(t) => setTier(curE.champ, t)} onNote={(n) => setNote(curE.champ, n)} onRemove={() => remove(curE.champ)} />
+          : curC ? <Inspector key={curC.champ} c={curC} f={factsOf(curC.champ)} who={`${pl.name} · ${pl.role}`} edit={edit} busy={busy} onTier={(t) => setTier(curC.champ, t)} />
+          : <p className="mut">{pool.length ? "Clique un champion pour voir ses chiffres et changer son niveau." : edit ? "Ajoute un champion, ou glisse-en un depuis « À classer »." : "Pool vide."}</p>}
+      </aside>
       {dnd.ghost}
+    </div>
+  );
+}
+
+function AddForm({ busy, onAdd }: { busy: boolean; onAdd: (c: string, t: PoolTier) => void }) {
+  const [champ, setChamp] = useState("");
+  const [tier, setTier] = useState<PoolTier>("B");
+  const add = () => { const c = canonChamp(champ.trim()); if (!c) return; onAdd(c, tier); setChamp(""); };
+  return (
+    <form className="pt-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
+      <ChampInput value={champ} onChange={setChamp} placeholder="Ajouter un champion" />
+      <select aria-label="Niveau" value={tier} onChange={(e) => setTier(e.target.value as PoolTier)}>
+        {TIERS.map((u) => <option key={u.k} value={u.k}>{u.mark === "✕" ? u.l : `${u.mark} · ${u.l}`}</option>)}
+      </select>
+      <button type="submit" className="pri" disabled={busy || !champ.trim()}>Ajouter</button>
+    </form>
+  );
+}
+
+/** Panneau latéral : niveau, alertes, chiffres et note du champion choisi (ou d'un champion « à classer »). */
+function Inspector({ e, c, f, who, edit, busy, onTier, onNote, onRemove }: {
+  e?: PoolEntry; c?: Cand; f: Facts; who: string; edit: boolean; busy: boolean;
+  onTier: (t: PoolTier) => void; onNote?: (n: string) => void; onRemove?: () => void;
+}) {
+  const champ = e?.champ || c!.champ;
+  const [note, setNote] = useState(e?.note || "");
+  const al = e ? poolAlerts(e.tier, f) : [];
+  const m = f.meta || 0;
+  return (
+    <>
+      <div className="pt-ih">
+        <Badge c={champ} />
+        <div>
+          <h3>{champ}</h3>
+          <span className="mut small">{who}{m ? <> · {m >= 0.3 && <b className="pt-meta-k">◆ méta pro </b>}{Math.round(m * 100)} % de présence pro</> : ""}</span>
+        </div>
+      </div>
+      {!e && <p className="pt-cand mut small">Pas dans le pool ({c!.why}). {edit ? "Choisis un niveau pour l’ajouter." : ""}</p>}
+      {edit ? (
+        <div className="pt-tiers" role="group" aria-label="Niveau">
+          {TIERS.map((t, i) => (
+            <button key={t.k} type="button" className={`t-${t.k}` + (e?.tier === t.k ? " on" : "")} aria-pressed={e?.tier === t.k} disabled={busy}
+              title={`${t.l} · touche ${i + 1}`} onClick={() => onTier(t.k)}><b>{t.mark}</b><span>{t.l}</span></button>
+          ))}
+        </div>
+      ) : e && <p className={`pt-is t-${e.tier}`}><b>{tierInfo(e.tier).mark}</b> {tierInfo(e.tier).l} · <span className="mut">{tierInfo(e.tier).d}</span></p>}
+      {edit && <p className="pt-kb">Raccourcis : <kbd>1</kbd>…<kbd>5</kbd> pour le niveau{e && <>, <kbd>←</kbd> <kbd>→</kbd> pour l’ordre dans la rangée, <kbd>Suppr</kbd> pour retirer</>}.</p>}
+      {al.map((a) => (
+        <div key={a.text} className="pt-alert"><span>{a.text}</span>{edit && <button type="button" className="lnk" disabled={busy} onClick={() => onTier(a.to)}>{a.act}</button>}</div>
+      ))}
+      <div className="pt-kpis">
+        <div><small>Scrims et matchs</small><b>{f.sc?.n || 0}</b><span>game{(f.sc?.n || 0) > 1 ? "s" : ""}{f.sc?.n ? <> · <em className={f.sc.w / f.sc.n >= 0.5 ? "g" : "r"}>{pct(f.sc)} %</em></> : ""}</span></div>
+        <div><small>SoloQ au poste (3 mois)</small><b>{f.sq?.n ?? "–"}</b>{f.sq?.n ? <span>games · <em className={f.sq.w / f.sq.n >= 0.5 ? "g" : "r"}>{pct(f.sq)} %</em></span> : null}</div>
+        <div><small>Dernière game</small><b>{f.last == null ? "–" : f.last >= 99 ? "+ de 3 mois" : agoD(f.last)}</b></div>
+        <div><small>Maîtrise Riot</small><b>{f.mastery ? kPts(f.mastery) : "–"}</b>{f.mastery ? <span>pts</span> : null}</div>
+      </div>
+      {e && (edit ? (
+        <label className="pt-note">
+          <span>Note (visible par le staff et le joueur)</span>
+          <textarea value={note} maxLength={300} placeholder="Ex. : à prendre contre les lanes à distance, pas en blind"
+            onChange={(x) => setNote(x.target.value)} onBlur={() => { if (note.trim() !== (e.note || "")) onNote?.(note); }} />
+        </label>
+      ) : e.note ? <p className="pt-note-r"><span className="mut small">Note</span>{e.note}</p> : null)}
+      {e && edit && <div className="pt-rm"><button type="button" className="lnk ko" disabled={busy} onClick={onRemove}>Retirer du pool</button></div>}
+    </>
+  );
+}
+
+/** Rangée « À classer » et état de la lecture soloQ (remplace l'ancienne grille du pool réel). */
+function ToSort({ pl, solo, R, cands, edit, cur, dnd, onSel }: {
+  pl: { name: string; role: string; riotId: string }; solo: Solo; R: ReturnType<typeof atRole> | null; cands: Cand[];
+  edit: boolean; cur: string | null; dnd: Drag; onSel: (c: string) => void;
+}) {
+  useTick();
+  let status: React.ReactNode = null;
+  if (!pl.riotId) status = <span className="mut small">Sans Riot ID, seule la méta pro du poste est proposée ici.</span>;
+  else if (solo.state === "off") status = null;
+  else if (solo.state === "idle" || (solo.state === "loading" && !solo.prog)) status = <SkTiles n={6} size={44} label="Lecture des parties" />;
+  else if (solo.state === "err") status = <span className="mut small">SoloQ indisponible : {solo.msg}</span>;
+  else if (solo.state !== "done" || !R || !solo.profile) {
+    const p = solo.prog;
+    status = solo.state === "loading" && p ? (
+      <span className="pt-pg" role="status" aria-live="polite">
+        <span className="prep-bar"><i style={{ width: `${Math.round((100 * p.done) / Math.max(1, p.total))}%` }} /></span>
+        <span className="mut small">{progText(p)} · continue même si tu fermes l’appli <button type="button" className="lnk" onClick={solo.stop}>Arrêter</button></span>
+      </span>
+    ) : (
+      <span className="mut small">
+        Ses parties soloQ ne sont pas encore lues{solo.eta && solo.eta >= 60 ? ` (environ ${Math.round(solo.eta / 60)} min la première fois)` : ""}.{" "}
+        <button type="button" className="pri pt-go" onClick={solo.run}>Lire ses parties soloQ</button>
+      </span>
+    );
+  } else {
+    const acc = solo.profile.accounts?.length || 1;
+    status = (
+      <span className="pt-up mut small">
+        SoloQ : {R.games} games {pl.role}{R.games ? ` · ${Math.round((100 * R.wins) / R.games)} %` : ""}{acc > 1 ? ` · ${acc} comptes additionnés` : ""}
+        {solo.profile.at ? ` · lu chez Riot ${sinceT(solo.profile.at)}` : ""}
+        <button type="button" className="pt-upb" onClick={solo.update} title="Relire chez Riot les dernières parties, le rang et l’icône">{SYNC_IC}Mettre à jour</button>
+      </span>
+    );
+  }
+  return (
+    <div className="pt-res">
+      <h3>À classer <small>· joués en soloQ au poste, en maîtrise ou méta pro, absents du pool.{edit ? " Glisse-les dans une rangée." : ""}</small></h3>
+      {status}
+      {cands.length > 0 ? (
+        <ul className="pt-tiles">
+          {cands.map((c) => (
+            <li key={c.champ} data-champ={c.champ} tabIndex={0} title={`${c.champ} : ${c.why}`} aria-label={`${c.champ}, pas dans le pool : ${c.why}`}
+              className={"pt-tile cand" + (cur === c.champ ? " sel" : "") + (dnd.dragging === c.champ ? " gone" : "") + (edit ? " mv" : "")}
+              onClick={() => onSel(c.champ)} onFocus={() => onSel(c.champ)} {...dnd.handlers(c.champ)}>
+              <Badge c={c.champ} />
+              <span className="pt-nm">{c.champ}</span>
+              <span className="pt-why">{c.why}</span>
+            </li>
+          ))}
+        </ul>
+      ) : solo.state === "done" && <p className="mut small">Rien à proposer.</p>}
     </div>
   );
 }
@@ -134,6 +351,7 @@ interface DragSt { champ: string; x: number; y: number; id: number; touch: boole
 /**
  * Glisser-déposer à la souris et au doigt (événements pointeur, pas le drag HTML qui ne marche pas au téléphone).
  * Au doigt, il faut un appui long pour attraper la tuile : un glissement rapide fait défiler la page.
+ * On dépose dans une rangée ([data-tier]), avant la tuile survolée ([data-champ]) ou à la fin.
  */
 function useDrag(on: boolean, onDrop: (champ: string, tier: PoolTier, before?: string) => void) {
   const [dragging, setDragging] = useState<string | null>(null);
@@ -143,9 +361,9 @@ function useDrag(on: boolean, onDrop: (champ: string, tier: PoolTier, before?: s
   const [touch] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches);
   const target = (x: number, y: number) => {
     const el = document.elementFromPoint(x, y) as HTMLElement | null;
-    const col = el?.closest<HTMLElement>("[data-tier]");
+    const row = el?.closest<HTMLElement>("[data-tier]");
     const tile = el?.closest<HTMLElement>("[data-champ]");
-    return { tier: (col?.dataset.tier as PoolTier | undefined) || null, before: col && tile && col.contains(tile) ? tile.dataset.champ : undefined };
+    return { tier: (row?.dataset.tier as PoolTier | undefined) || null, before: row && tile && row.contains(tile) ? tile.dataset.champ : undefined };
   };
   const drop = useRef(onDrop);
   drop.current = onDrop;
@@ -203,24 +421,19 @@ function useDrag(on: boolean, onDrop: (champ: string, tier: PoolTier, before?: s
       }
     },
     onContextMenu: (e: React.MouseEvent) => { if (st.current) e.preventDefault(); },
+    // Sans ça, partir de l'image du champion lance le glisser natif du navigateur (copie de l'image), qui annule le nôtre.
+    onDragStart: (e: React.DragEvent) => e.preventDefault(),
   };
-  const ghost = dragging && pos ? <div className="pool-ghost" style={{ left: pos.x, top: pos.y }}><Badge c={dragging} /><b>{dragging}</b></div> : null;
+  const ghost = dragging && pos ? <div className="pt-ghost" style={{ left: pos.x, top: pos.y }}><Badge c={dragging} /><b>{dragging}</b></div> : null;
   return { dragging, over, ghost, handlers, touch };
 }
 
-// ------------------------------------------------------------------ pool réel (soloQ)
-const DAY = 864e5;
-const ago = (t?: number) => {
-  if (!t) return "";
-  const d = Math.floor((Date.now() - t) / DAY);
-  return d <= 0 ? "aujourd'hui" : d === 1 ? "hier" : `il y a ${d} j`;
-};
+// ------------------------------------------------------------------ lecture soloQ
 /** Il y a combien de temps, à la minute près (pour « lu chez Riot … »). */
-const since = (t: number) => {
+const sinceT = (t: number) => {
   const m = Math.floor((Date.now() - t) / 60000);
-  return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.floor(m / 60)} h` : ago(t);
+  return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.floor(m / 60)} h` : agoD(Math.floor((Date.now() - t) / DAY));
 };
-const soloLine = (c?: ChampStat) => c ? `${c.n} game${c.n > 1 ? "s" : ""} · ${Math.round((100 * c.w) / c.n)} %${c.last ? ` · ${ago(c.last)}` : ""}` : "pas joué en 3 mois";
 
 export interface Solo { state: "idle" | "loading" | "partial" | "done" | "err" | "off"; profile?: Profile; prog?: Progress; eta?: number; msg?: string; updating?: boolean; warn?: string; run: () => void; stop: () => void; update: () => void }
 
@@ -271,92 +484,3 @@ export function useTick(ms = 30000) {
 }
 
 export const SYNC_IC = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5M17.8 3.5v3.7h-3.7M6.2 20.5v-3.7h3.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-
-const TIER_L: Record<PoolTier, string> = { confort: "confort", apprentissage: "en apprentissage", eviter: "à éviter" };
-
-function RealPool({ pl, pool, solo, R, edit, busy, dnd, onSet }: {
-  pl: { name: string; role: string; riotId: string }; pool: PoolEntry[]; solo: Solo; R: ReturnType<typeof atRole> | null;
-  edit: boolean; busy: boolean; dnd: Drag; onSet: (champ: string, t: PoolTier) => void;
-}) {
-  useTick();
-  if (!pl.riotId || solo.state === "off") return null;
-  const head = <h3 className="pool-rh">Pool réel en soloQ <span className="mut small">· 3 derniers mois, au poste {pl.role}</span></h3>;
-  if (solo.state === "idle" || (solo.state === "loading" && !solo.prog)) return <div className="pool-r">{head}<SkTiles n={8} label="Lecture des parties" /></div>;
-  if (solo.state === "err") return <div className="pool-r">{head}<p className="mut small">SoloQ indisponible : {solo.msg}</p></div>;
-  if (solo.state !== "done" || !R || !solo.profile) {
-    const p = solo.prog;
-    return (
-      <div className="pool-r">
-        {head}
-        {solo.state === "loading" && p ? (
-          <div className="prep-pg" role="status" aria-live="polite">
-            <div className="prep-bar"><i style={{ width: `${Math.round((100 * p.done) / Math.max(1, p.total))}%` }} /></div>
-            <span className="mut small">
-              {progText(p)} · continue même si tu fermes l’appli
-              {" "}<button type="button" className="lnk" onClick={solo.stop}>Arrêter</button>
-            </span>
-          </div>
-        ) : (
-          <p className="mut small">
-            Ses parties soloQ ne sont pas encore lues{solo.eta && solo.eta >= 60 ? ` (environ ${Math.round(solo.eta / 60)} min la première fois, quelques secondes ensuite)` : ""}.{" "}
-            <button type="button" className="pri pool-go" onClick={solo.run}>Lire ses parties soloQ</button>
-          </p>
-        )}
-      </div>
-    );
-  }
-  const tierOf = new Map(pool.map((x) => [metaKey(x.champ), x.tier]));
-  const rows = R.champs.map((c) => ({ c, name: champById(c.c), wr: c.w / c.n, tier: tierOf.get(metaKey(champById(c.c))) }));
-  // Conseils : le pool déclaré face à ce qu'il joue (et gagne) vraiment.
-  const tips: { champ: string; text: string; to?: PoolTier; act?: string }[] = [];
-  for (const r of rows) {
-    if (!r.tier && r.c.n >= 8 && r.wr >= 0.55) tips.push({ champ: r.name, text: `${r.c.n} games à ${Math.round(r.wr * 100)} % en soloQ, absent du pool`, to: "confort", act: "Ajouter en confort" });
-    else if (r.tier === "apprentissage" && r.c.n >= 10 && r.wr >= 0.55) tips.push({ champ: r.name, text: `en apprentissage, mais ${r.c.n} games à ${Math.round(r.wr * 100)} %`, to: "confort", act: "Passer en confort" });
-    else if (r.tier === "confort" && r.c.n >= 8 && r.wr < 0.42) tips.push({ champ: r.name, text: `en confort, mais ${Math.round(r.wr * 100)} % sur ${r.c.n} games`, to: "apprentissage", act: "Passer en apprentissage" });
-    else if (r.tier === "eviter" && r.c.n >= 8 && r.wr >= 0.55) tips.push({ champ: r.name, text: `à éviter, mais ${r.c.n} games à ${Math.round(r.wr * 100)} %`, to: "apprentissage", act: "Passer en apprentissage" });
-  }
-  // Champions confort qu'il ne joue plus.
-  const played = new Map(rows.map((r) => [metaKey(r.name), r.c]));
-  const stale = pool.filter((x) => x.tier === "confort").map((x) => ({ x, c: played.get(metaKey(x.champ)) }))
-    .filter(({ c }) => !c || !c.last || Date.now() - c.last > 21 * DAY);
-  const accounts = solo.profile.accounts?.length || 1;
-  return (
-    <div className="pool-r">
-      {head}
-      <p className="mut small pool-up">
-        <span>
-          {R.games} games {pl.role}{R.games ? ` · ${Math.round((100 * R.wins) / R.games)} % de victoires` : ""}
-          {accounts > 1 ? ` · ${accounts} comptes additionnés` : ""}
-          {solo.profile.at ? ` · lu chez Riot ${since(solo.profile.at)}` : ""}
-        </span>
-        <button type="button" className="pool-upb" onClick={solo.update} title="Relire chez Riot les dernières parties, le rang et l’icône">{SYNC_IC}Mettre à jour</button>
-      </p>
-      {rows.length ? (
-        <ol className="prep-ch pool-rc">
-          {rows.slice(0, 24).map((r) => {
-            const label = `${r.name} : ${soloLine(r.c)}${r.tier ? ` · ${TIER_L[r.tier]} dans le pool` : " · pas dans le pool"}`;
-            return (
-              <li key={r.c.c} className={(r.tier ? "t-" + r.tier : "") + (edit ? " mv" : "")} title={label} aria-label={label} {...dnd.handlers(r.name)}>
-                <Badge c={r.name} />
-                <small>{r.c.n}<i> · {Math.round(r.wr * 100)}%</i></small>
-              </li>
-            );
-          })}
-        </ol>
-      ) : <p className="mut small">Aucune game {pl.role} sur les 3 derniers mois.</p>}
-      {(stale.length > 0 || tips.length > 0) && (
-        <ul className="pool-tips">
-          {stale.map(({ x, c }) => (
-            <li key={"s" + x.champ} className="warn"><Badge c={x.champ} /><span><b>{x.champ}</b> (confort) : {c?.last ? `pas joué en soloQ depuis ${Math.floor((Date.now() - c.last) / DAY)} jours` : "pas joué en soloQ depuis 3 mois"}</span></li>
-          ))}
-          {tips.slice(0, 6).map((t) => (
-            <li key={"t" + t.champ}><Badge c={t.champ} /><span><b>{t.champ}</b> : {t.text}</span>
-              {edit && t.to && <button type="button" className="lnk" disabled={busy} onClick={() => onSet(t.champ, t.to!)}>{t.act}</button>}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mut small pool-lg">Contour : <span className="pool-k confort" /> confort · <span className="pool-k apprentissage" /> apprentissage · <span className="pool-k eviter" /> à éviter · sans contour : pas dans le pool.{edit ? " Glisse un champion dans une colonne du pool pour l’y ajouter." : ""}</p>
-    </div>
-  );
-}

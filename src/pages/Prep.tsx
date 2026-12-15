@@ -16,6 +16,7 @@ import {
   type MetaIndex, type Priority, type Profile, type ProMeta,
 } from "../lib/prep";
 import { Badge } from "../components/Champ";
+import { poolOf, safeChamps } from "../lib/pool";
 import { RoleIcon } from "../components/icons";
 import type { Player } from "../lib/types";
 
@@ -223,7 +224,7 @@ function Result({ data, roster, meta, busy, onUpdate, onRoles }: {
   const rows = ROLE_LIST.map((r) => ({ r, a: us.find((x) => x.role === r), b: them.find((x) => x.role === r) }));
   const extra = [...us.filter((x) => !ROLE_LIST.includes(x.role)), ...them.filter((x) => !ROLE_LIST.includes(x.role))];
   const bans = suggestBans(them.filter((x) => ROLE_LIST.includes(x.role)));
-  const comfortOf = (x: Side) => (x.player?.pool || []).filter((e) => e.tier === "confort").map((e) => e.champ);
+  const comfortOf = (x: Side) => safeChamps(poolOf(x.player));
   const fight = contested(
     us.filter((x) => ROLE_LIST.includes(x.role)).map((x) => ({ name: x.player?.name || x.name, prio: x.prio, comfort: comfortOf(x) })),
     them.filter((x) => ROLE_LIST.includes(x.role)), meta, champById);
@@ -260,7 +261,7 @@ function Result({ data, roster, meta, busy, onUpdate, onRoles }: {
                   <div>
                     <b>{champById(f.c)}</b>
                     <small className="mut">
-                      Nous : {f.us.who}{f.us.n ? ` (${f.us.n} games, ${Math.round((100 * f.us.w) / f.us.n)} %)` : f.us.pool ? " (pool confort)" : " (maîtrise)"}
+                      Nous : {f.us.who}{f.us.n ? ` (${f.us.n} games, ${Math.round((100 * f.us.w) / f.us.n)} %)` : f.us.pool ? " (pool S/A)" : " (maîtrise)"}
                       {" · "}Eux : {f.them.who}{f.them.n ? ` (${f.them.n} games, ${Math.round((100 * f.them.w) / f.them.n)} %)` : " (maîtrise)"}
                     </small>
                   </div>
@@ -317,7 +318,7 @@ function Card({ s, other, mine, onRole }: { s?: Side; other?: Side; mine?: boole
   const mainRole = main ? ROLE_OF[main[0]] || main[0] : "";
   const R = atRole(p, s.role);
   const ot = oneTrick(p, s.role);
-  const comfort = (s.player?.pool || []).filter((x) => x.tier === "confort").map((x) => x.champ);
+  const comfort = safeChamps(poolOf(s.player));
   const days = p.lastAt ? Math.floor((Date.now() - p.lastAt) / 864e5) : -1;
   return (
     <div className={`prep-c${mine ? " us" : ""}`}>
@@ -364,7 +365,7 @@ function Card({ s, other, mine, onRole }: { s?: Side; other?: Side; mine?: boole
         </>
       ) : <small className="mut">Aucune partie classée récente.</small>}
       {comfort.length > 0 && (
-        <div className="prep-pool"><small className="mut">Pool confort</small>{comfort.slice(0, 6).map((c) => <Badge key={c} c={c} />)}</div>
+        <div className="prep-pool"><small className="mut" title="Champions en S et A dans son pool">Pool sûr</small>{comfort.slice(0, 6).map((c) => <Badge key={c} c={c} />)}</div>
       )}
     </div>
   );

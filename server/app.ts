@@ -8,7 +8,7 @@ import { Budget, cachePrune, checkRiotId, playerStep, RiotError, weekGames, type
 import { proMeta } from "./meta";
 import { enqueue, kickWorker, lockState, noteOrigin, queueAll, queueState, readStat, type QueueRow } from "./worker";
 import { DISCORD_RE, discordLine, postDiscord } from "./discord";
-import { ChampGoalZ, Creds, RoleZ, SeriesZ, type SeriesIn } from "./validation";
+import { ChampGoalZ, Creds, PoolZ, readPool, RoleZ, SeriesZ, type SeriesIn } from "./validation";
 import { isAvailKey } from "../src/lib/slots";
 import {
   atLeast, checkPassword, clearCookie, currentMember, hashPassword, sessionCookie,
@@ -129,7 +129,7 @@ async function loadState() {
     // Version du logo (0 = pas de logo) ; l'image elle-même est servie par /api/logo.
     logo: team?.has_logo ? team.logo_v || 1 : 0,
     players: players.map((p) => ({
-      id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active, pool: p.pool || [],
+      id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active, pool: readPool(p.pool),
       alts: p.alts || [], ...(p.icon != null ? { icon: p.icon } : {}),
     })),
     avail,
@@ -583,7 +583,8 @@ route("POST", "/api/riot/kick", "coach", async ({ req }) => {
 });
 
 // Méta pro (picks et bans des games pro récentes), gardée 12 h.
-route("GET", "/api/prep/meta", "coach", async ({ req, me }) => {
+// Lisible par tous (repères « méta pro » du pool) ; seule la relecture forcée est réservée au staff.
+route("GET", "/api/prep/meta", "player", async ({ req, me }) => {
   // ?fresh=1 : relire Leaguepedia tout de suite (coach et admin).
   const fresh = new URL(req.url).searchParams.get("fresh") === "1" && me.role !== "player";
   try { return json(await proMeta(fresh)); }
@@ -760,11 +761,8 @@ route("GET", "/api/riot/check", "player", async ({ req }) => {
 // Pool de champions d'un joueur : le joueur lui-même, ou un coach.
 route("PUT", "/api/players/:id/pool", "player", async ({ req, me, p }) => {
   const c = await body(req, z.object({
-    pool: z.array(z.object({
-      champ: z.string().trim().min(1).max(40),
-      tier: z.enum(["confort", "apprentissage", "eviter"]),
-      note: z.string().trim().max(200).default(""),
-    })).max(40),
+    // Niveaux S, A, B, C, eviter (les anciens « confort » et « apprentissage » sont convertis) ; l'ordre compte.
+    pool: PoolZ,
   }));
   if (!atLeast(me, "coach") && me.player_id !== p.id) throw new HttpError(403, "Tu ne peux modifier que ton propre pool.");
   const seen = new Set<string>();

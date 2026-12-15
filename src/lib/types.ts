@@ -7,7 +7,7 @@ export interface Player {
   role: string;
   riotId: string;
   active: boolean;
-  /** Pool de champions : confort, en apprentissage, à éviter. */
+  /** Pool de champions en tier list (S, A, B, C, à éviter) ; l'ordre dans un niveau compte. */
   pool?: PoolEntry[];
   /** Comptes secondaires (Riot ID), additionnés dans la préparation et le pool réel. */
   alts?: string[];
@@ -15,7 +15,11 @@ export interface Player {
   icon?: number;
 }
 
-export type PoolTier = "confort" | "apprentissage" | "eviter";
+/**
+ * Niveau d'un champion du pool : S signature, A confort, B jouable, C apprentissage, à éviter.
+ * Les anciens niveaux (« confort », « apprentissage ») sont convertis à la lecture (lib/pool.ts, server/validation.ts).
+ */
+export type PoolTier = "S" | "A" | "B" | "C" | "eviter";
 export interface PoolEntry { champ: string; tier: PoolTier; note?: string }
 
 export interface Pick {

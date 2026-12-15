@@ -1,7 +1,9 @@
 /**
  * Espace coach (coach et admin) : tableau de bord (prochain rendez-vous, ce qui reste à faire, objectifs du moment,
- * joueurs à suivre), objectifs de l'équipe et des joueurs, préparation d'un adversaire et suivi des joueurs.
- * Adresses : /coach (tableau de bord), /coach/objectifs, /coach/preparer, /coach/<événement planifié>, /coach/joueurs[:<joueur>].
+ * joueurs à suivre), objectifs de l'équipe et des joueurs, préparation d'un adversaire, pools et bans (simulateur
+ * « Et s'ils bannissent… ») et suivi des joueurs.
+ * Adresses : /coach (tableau de bord), /coach/objectifs, /coach/preparer, /coach/<événement planifié>, /coach/pools,
+ * /coach/joueurs[:<joueur>].
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useApp } from "../lib/ctx";
@@ -11,6 +13,7 @@ import { api } from "../lib/api";
 import { ObjectivesBoard, ObjectivesMini } from "../components/CoachObjectives";
 import { NotesPage, TeamReviewCard } from "../components/Notes";
 import { Modal } from "../components/Modal";
+import { BanSim } from "../components/BanSim";
 import { loadProfiles, peekProfiles } from "../lib/soloq";
 import { mergeProfiles, rankLabel, rankValue, type Profile, type Rank } from "../lib/prep";
 import { NavIcon } from "../components/MobileNav";
@@ -21,8 +24,8 @@ import { Prep } from "./Prep";
 import { PrepPlayers } from "./prep/Players";
 import type { FormCfg, Planned, Series } from "../lib/types";
 
-type View = "board" | "notes" | "goals" | "prep" | "players";
-const viewOf = (sub?: string): View => (!sub ? "board" : sub === "objectifs" ? "goals" : sub === "notes" || sub.startsWith("notes:") ? "notes" : sub.startsWith("joueurs") ? "players" : "prep");
+type View = "board" | "notes" | "goals" | "prep" | "pools" | "players";
+const viewOf = (sub?: string): View => (!sub ? "board" : sub === "objectifs" ? "goals" : sub === "pools" ? "pools" : sub === "notes" || sub.startsWith("notes:") ? "notes" : sub.startsWith("joueurs") ? "players" : "prep");
 
 export function Coach({ sub }: { sub?: string }) {
   const { S, roster, me, nav } = useApp();
@@ -36,6 +39,7 @@ export function Coach({ sub }: { sub?: string }) {
     ["notes", "Notes", "notes"],
     ["goals", "Objectifs", "objectifs"],
     ["prep", "Préparer un adversaire", "preparer"],
+    ["pools", "Pools et bans", "pools"],
     ["players", "Suivi des joueurs", "joueurs"],
   ];
   return (
@@ -58,6 +62,7 @@ export function Coach({ sub }: { sub?: string }) {
       {view === "goals" && <ObjectivesBoard after={<GoalsCard />} />}
       {view === "notes" && <NotesPage initial={sub?.split(":")[1]} />}
       {view === "prep" && <Prep sub={sub === "preparer" ? undefined : sub} />}
+      {view === "pools" && <BanSim />}
       {view === "players" && <PrepPlayers initial={sub?.split(":")[1]} />}
     </div>
   );
