@@ -1,22 +1,27 @@
 /**
- * Disponibilités : une « semaine type » (clés « jour-créneau », ex. « 1-2 » = mardi 22h)
+ * Disponibilités : une « semaine type » (clés « jour-créneau », ex. « 1-2030 » = mardi 20h30)
  * et des réglages propres à une date (clés « AAAA-MM-JJ-créneau ») qui la remplacent pour ce jour-là.
+ * Les créneaux dépendent du jour (voir slots.ts) et sont désignés par leur identifiant, jamais par leur position.
  * Statuts : 0 non renseigné, 1 dispo, 2 peut-être, 3 indispo.
+ * Les anciennes clés (créneaux numérotés 0 à 2) ne correspondent à aucun créneau actuel : elles ne sont jamais lues.
  */
 import { isoD } from "./format";
-import type { TeamState } from "./types";
+import { slotsFor, type Slot } from "./slots";
+import type { Player, TeamState } from "./types";
 
-export const tplKey = (di: number, si: number) => `${di}-${si}`;
-export const dayKey = (date: string, si: number) => `${date}-${si}`;
+export const tplKey = (di: number, sid: string) => `${di}-${sid}`;
+export const dayKey = (date: string, sid: string) => `${date}-${sid}`;
 /** Jour de la semaine (0 = lundi) d'une date AAAA-MM-JJ. */
 export const dowOf = (date: string) => (new Date(date + "T00:00:00").getDay() + 6) % 7;
+/** Créneaux proposés à une date AAAA-MM-JJ. */
+export const slotsOn = (date: string) => slotsFor(dowOf(date));
 
 /** Statut effectif d'un joueur pour une date et un créneau, et sa provenance. */
-export function availAt(S: TeamState, pid: string, date: string, si: number): { v: number; own: boolean } {
+export function availAt(S: TeamState, pid: string, date: string, sid: string): { v: number; own: boolean } {
   const a = S.avail[pid] || {};
-  const d = a[dayKey(date, si)];
+  const d = a[dayKey(date, sid)];
   if (d) return { v: d, own: true };
-  return { v: a[tplKey(dowOf(date), si)] || 0, own: false };
+  return { v: a[tplKey(dowOf(date), sid)] || 0, own: false };
 }
 
 /** Lundi de la semaine qui contient `d`, décalé de `off` semaines. */
@@ -29,13 +34,36 @@ export function mondayOf(d: Date, off = 0): Date {
 /** Les 7 dates (AAAA-MM-JJ) d'une semaine commençant le lundi `mon`. */
 export const weekDates = (mon: Date) => [...Array(7)].map((_, i) => { const x = new Date(mon); x.setDate(x.getDate() + i); return isoD(x); });
 
+/** Les `days` dates à partir de `from` (aujourd'hui par défaut). */
+function nextDates(days: number, from = new Date()): string[] {
+  const t = new Date(from); t.setHours(0, 0, 0, 0);
+  return [...Array(days)].map((_, i) => { const x = new Date(t); x.setDate(x.getDate() + i); return isoD(x); });
+}
+
 /** Le joueur a-t-il au moins une dispo renseignée sur les `days` prochains jours (semaine type comprise) ? */
-export function hasAvailSoon(S: TeamState, pid: string, slots: number, days = 7): boolean {
-  const t = new Date(); t.setHours(0, 0, 0, 0);
-  for (let i = 0; i < days; i++) {
-    const x = new Date(t); x.setDate(x.getDate() + i);
-    const k = isoD(x);
-    for (let si = 0; si < slots; si++) if (availAt(S, pid, k, si).v) return true;
+export function hasAvailSoon(S: TeamState, pid: string, days = 7, from = new Date()): boolean {
+  return nextDates(days, from).some((k) => slotsOn(k).some((s) => availAt(S, pid, k, s.id).v));
+}
+
+/** Qui est dispo sur un créneau à une date : statut de chaque joueur, nombre de dispos, de peut-être, et score (peut-être = ½). */
+export function slotCount(S: TeamState, roster: Player[], date: string, sid: string) {
+  const v = roster.map((p) => availAt(S, p.id, date, sid).v);
+  const ok = v.filter((x) => x === 1).length, may = v.filter((x) => x === 2).length;
+  return { v, ok, may, sc: ok + may * 0.5 };
+}
+
+/**
+ * Meilleur créneau des `days` prochains jours pour un scrim : le plus de dispos (peut-être = ½), le plus tôt en cas d'égalité.
+ * Les jours de `skip` (jours de match) sont écartés. null si personne n'a rien renseigné.
+ */
+export function bestSlot(S: TeamState, roster: Player[], days = 14, skip: Set<string> = new Set(), from = new Date()) {
+  let best: { date: string; slot: Slot; c: ReturnType<typeof slotCount> } | null = null;
+  for (const date of nextDates(days, from)) {
+    if (skip.has(date)) continue;
+    for (const slot of slotsOn(date)) {
+      const c = slotCount(S, roster, date, slot.id);
+      if (c.sc > 0 && (!best || c.sc > best.c.sc + 1e-9)) best = { date, slot, c };
+    }
   }
-  return false;
+  return best;
 }

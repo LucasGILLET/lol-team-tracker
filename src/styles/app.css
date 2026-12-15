@@ -776,6 +776,12 @@ button.mog.mog-0 { border-radius: 999px; padding: 5px 13px; font-size: 13px; fon
 .cell.inh { opacity: .45; border-style: dashed; }
 .cell.inh.s0 { opacity: .6; }
 .cell:disabled { opacity: .25; cursor: not-allowed; }
+/* Créneau qui n'existe pas ce jour-là (15h–18h en semaine) : case vide et hachurée, dans la grille des dispos et dans le planning. */
+.avt td.na, .pz-s.off {
+  background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--mut) 12%, transparent) 6px 7px);
+  border-radius: 8px;
+}
+.pz-s.off { border: 1px dashed color-mix(in srgb, var(--mut) 25%, transparent); opacity: .6; min-height: 32px; pointer-events: none; }
 .umenu-p .umenu-ins { color: var(--ac); }
 
 /* ==================================================================

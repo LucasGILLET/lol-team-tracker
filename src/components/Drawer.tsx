@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useApp, type DrTab } from "../lib/ctx";
-import { DAYS, fT, fmtOf, isoD, pT, SLOTS } from "../lib/format";
+import { DAYS, fT, fmtOf, isoD, pT } from "../lib/format";
 import { canonChamp } from "../lib/dd";
 import { ROLES, type Game, type Pick, type Planned, type Player, type Series, type Side } from "../lib/types";
 import { RiotIdInput } from "./RiotId";
@@ -11,7 +11,8 @@ import { EventsEditor, fromExtras, PlayerExtrasEditor, toExtras, type Extras } f
 import { RoleIcon } from "./icons";
 import { LogoField } from "./TeamLogo";
 import { useInstall } from "../lib/install";
-import { availAt, dayKey, mondayOf, tplKey, weekDates } from "../lib/avail";
+import { availAt, dayKey, mondayOf, slotsOn, tplKey, weekDates } from "../lib/avail";
+import { ALL_SLOTS, hasSlot } from "../lib/slots";
 
 const ST = ["—", "✓", "~", "✗"];
 
@@ -404,20 +405,20 @@ function DisposForm() {
   // Semaine type : vide → dispo → peut-être → indispo → vide.
   // Semaine précise : on part de la valeur affichée (celle de la semaine type si le jour n'a pas de réglage)
   // et on passe à la suivante ; après « indispo », le réglage du jour est retiré (retour à la semaine type).
-  const cyc = (di: number, si: number) => {
-    if (wk == null) { const k = tplKey(di, si); void put(k, ((a[k] || 0) + 1) % 4, a[k] || 0); return; }
-    const k = dayKey(dates[di], si);
+  const cyc = (di: number, sid: string) => {
+    if (wk == null) { const k = tplKey(di, sid); void put(k, ((a[k] || 0) + 1) % 4, a[k] || 0); return; }
+    const k = dayKey(dates[di], sid);
     const cur = a[k] || 0;
     if (cur) { void put(k, cur === 3 ? 0 : cur + 1, cur); return; }
-    const eff = availAt(S, curP, dates[di], si).v;
+    const eff = availAt(S, curP, dates[di], sid).v;
     void put(k, eff === 0 ? 1 : (eff % 3) + 1, 0);
   };
-  const own = wk == null ? 0 : dates.reduce((n, d) => n + SLOTS.filter((_, si) => a[dayKey(d, si)]).length, 0);
+  const own = wk == null ? 0 : dates.reduce((n, d) => n + slotsOn(d).filter((s) => a[dayKey(d, s.id)]).length, 0);
   const reset = async () => {
     if (!confirm("Remettre cette semaine comme la semaine type ? Les réglages de cette semaine seront retirés.")) return;
     setBusy(true);
-    for (const d of dates) for (let si = 0; si < SLOTS.length; si++) {
-      const k = dayKey(d, si);
+    for (const d of dates) for (const s of slotsOn(d)) {
+      const k = dayKey(d, s.id);
       if (a[k]) await put(k, 0, a[k]);
     }
     setBusy(false);
@@ -459,6 +460,7 @@ function DisposForm() {
         {wk == null
           ? "La semaine type s’applique à toutes les semaines, sauf aux jours que tu as réglés à part. Clique : ✓ dispo, ~ peut-être, ✗ indispo, puis vide."
           : "Clique sur un créneau : ✓ dispo, ~ peut-être, ✗ indispo, puis retour à la semaine type. Les cases pâles viennent de la semaine type."}
+        {" "}Remplis les deux créneaux du soir : dispo dès 20h30, dès 21h, ou les deux. Le 15h–18h n’existe que le week-end.
       </p>
       <div className="scroll">
         <table className="avt">
@@ -466,16 +468,18 @@ function DisposForm() {
             <tr><th />{DAYS.map((d, di) => (
               <th key={d} className={`c${wk != null && dates[di] === today ? " td" : ""}`}>{d}{wk != null && <small>{Number(dates[di].slice(8))}/{dates[di].slice(5, 7)}</small>}</th>
             ))}</tr>
-            {SLOTS.map((s, si) => (
-              <tr key={s}>
-                <th>{s}</th>
+            {ALL_SLOTS.map((s) => (
+              <tr key={s.id}>
+                <th>{s.label}</th>
                 {DAYS.map((d, di) => {
-                  const r = wk == null ? { v: a[tplKey(di, si)] || 0, own: true } : availAt(S, curP, dates[di], si);
+                  // Créneau absent ce jour-là (15h–18h en semaine) : case grisée.
+                  if (!hasSlot(di, s.id)) return <td key={d} className="na" title={`Pas de créneau ${s.label} ce jour-là`} />;
+                  const r = wk == null ? { v: a[tplKey(di, s.id)] || 0, own: true } : availAt(S, curP, dates[di], s.id);
                   const past = wk != null && dates[di] < today;
                   return (
                     <td key={d}>
                       <button className={`cell s${r.v}${r.own ? "" : " inh"}`} disabled={past}
-                        title={past ? "Jour passé" : r.own ? undefined : "Valeur de la semaine type"} onClick={() => cyc(di, si)}>{ST[r.v]}</button>
+                        title={past ? "Jour passé" : r.own ? undefined : "Valeur de la semaine type"} onClick={() => cyc(di, s.id)}>{ST[r.v]}</button>
                     </td>
                   );
                 })}

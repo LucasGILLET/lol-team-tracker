@@ -1,7 +1,6 @@
 import type { Game, Series } from "./types";
 
 export const DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-export const SLOTS = ["18h–20h", "20h–22h", "22h–00h"];
 export const RL: Record<string, string> = { Top: "Top", Jungle: "Jgl", Mid: "Mid", ADC: "Adc", Support: "Sup" };
 
 /** Milliers séparés par une espace fine insécable, comme dans la v60. */

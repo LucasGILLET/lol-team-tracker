@@ -2,14 +2,15 @@
 import { useEffect, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { CoachNotesCard } from "../components/Notes";
-import { byDate, DAYS, fd, isoD, plural, res, shD, SLOTS } from "../lib/format";
+import { byDate, DAYS, fd, isoD, plural, res, shD } from "../lib/format";
 import { chId } from "../lib/dd";
 import type { Planned } from "../lib/types";
 import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 import { Carousel } from "../components/Carousel";
-import { availAt, hasAvailSoon } from "../lib/avail";
+import { bestSlot, dowOf, hasAvailSoon, slotCount } from "../lib/avail";
+import { ALL_SLOTS, hasSlot } from "../lib/slots";
 import { TeamLogo } from "../components/TeamLogo";
 import { EmptyScrims } from "./SeriesList";
 import { ChampsNow, SoloWeek } from "../components/HomeBoard";
@@ -141,12 +142,6 @@ function Poster({ compact }: { compact?: boolean }) {
     return () => document.removeEventListener("visibilitychange", f);
   }, []);
   const n = roster.length;
-  // Dispos d'un créneau à une date précise (réglage du jour, sinon semaine type)
-  const slot = (date: string, si: number) => {
-    const v = roster.map((p) => availAt(S, p.id, date, si).v);
-    const ok = v.filter((x) => x === 1).length, may = v.filter((x) => x === 2).length;
-    return { v, ok, may, sc: ok + may * 0.5 };
-  };
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
   const tk = isoD(t0);
   const start = new Date(t0); start.setDate(start.getDate() + 7 * wkOff);
@@ -159,11 +154,13 @@ function Poster({ compact }: { compact?: boolean }) {
     const planned = plan.filter((p) => p.date === key).sort((a, b) => a.time.localeCompare(b.time));
     // Résultats du jour qui ne correspondent à aucun créneau planifié.
     const played = [...S.tournois, ...S.scrims].filter((x) => x.date === key && !planned.some((p) => p.opp.toLowerCase() === x.opp.toLowerCase()));
-    return { d, di, key, today: key === tk, planned, played, matches: planned.filter((p) => p.kind === "tournoi"), slots: SLOTS.map((_, si) => slot(key, si)) };
+    return { d, di, key, today: key === tk, planned, played, matches: planned.filter((p) => p.kind === "tournoi"),
+      // Une colonne par créneau existant ; null quand le créneau n'est pas proposé ce jour-là (15h en semaine).
+      slots: ALL_SLOTS.map((s) => (hasSlot(di, s.id) ? slotCount(S, roster, key, s.id) : null)) };
   });
   const resultOf = (p: Planned) => [...S.tournois, ...S.scrims].find((x) => x.date === p.date && x.opp.toLowerCase() === p.opp.toLowerCase());
   let bestSc = 0;
-  days.forEach((x) => { if (!x.matches.length) x.slots.forEach((c) => { if (c.sc > bestSc) bestSc = c.sc; }); });
+  days.forEach((x) => { if (!x.matches.length) x.slots.forEach((c) => { if (c && c.sc > bestSc) bestSc = c.sc; }); });
   let topDone = false;
   const up = (k: Planned["kind"]) => plan.filter((p) => p.kind === k && p.date >= tk && !resultOf(p))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
@@ -172,17 +169,9 @@ function Poster({ compact }: { compact?: boolean }) {
     const x = Math.round((+new Date(k + "T00:00:00") - +t0) / 864e5);
     return x <= 0 ? "Aujourd’hui" : x === 1 ? "Demain" : `Dans ${x} jours`;
   };
-  let sug: { k: string; di: number; si: number; c: ReturnType<typeof slot> } | null = null;
-  for (let i = 0; i < 14; i++) {
-    const d = new Date(t0); d.setDate(d.getDate() + i);
-    const di = (d.getDay() + 6) % 7, k = isoD(d);
-    if (mday.has(k)) continue;
-    for (let si = 0; si < SLOTS.length; si++) {
-      const c = slot(k, si);
-      if (c.sc > 0 && (!sug || c.sc > sug.c.sc + 1e-9)) sug = { k, di, si, c };
-    }
-  }
-  const hasAv = roster.some((p) => hasAvailSoon(S, p.id, SLOTS.length, 14));
+  // Créneau conseillé pour un scrim sur 14 jours, hors jours de match.
+  const sug = bestSlot(S, roster, 14, mday, t0);
+  const hasAv = roster.some((p) => hasAvailSoon(S, p.id, 14));
   const style = (c: string) => ({ "--c": c } as React.CSSProperties);
   const evC = (lbl: string, col: string, e: Planned, sub: string) => (
     <div className="pz-c" style={style(col)}>
@@ -205,9 +194,9 @@ function Poster({ compact }: { compact?: boolean }) {
         : none("Prochain scrim", "Pas de scrim à venir", can("coach") ? <button className="lnk" onClick={() => openDr("planifier", "new:scrim")}>+ Planifier un scrim</button> : null)}
       {sug ? (
         <div className="pz-c" style={style(sug.c.ok === n ? "var(--ok)" : "var(--may)")}>
-          <span>Créneau conseillé</span><b>{DAYS[sug.di]} {SLOTS[sug.si]}</b>
+          <span>Créneau conseillé</span><b>{DAYS[dowOf(sug.date)]} {sug.slot.label}</b>
           <small>{sug.c.ok}/{n} dispos{sug.c.may ? ` · ${sug.c.may} peut-être` : ""}</small>
-          <em>{rel(sug.k)} · {fd(sug.k)}</em>
+          <em>{rel(sug.date)} · {fd(sug.date)}</em>
         </div>
       ) : (
         <div className="pz-c" style={style("var(--mut)")}>
@@ -226,7 +215,7 @@ function Poster({ compact }: { compact?: boolean }) {
     const toPlanning = () => { nav("planning"); window.scrollTo(0, 0); };
     // Rappel des dispos : les miennes si mon compte est lié à un joueur, sinon (coach) celles qui manquent dans l'équipe
     // « Sans dispos » = rien de renseigné pour les 7 prochains jours (semaine type comprise)
-    const empty = (pid: string) => !hasAvailSoon(S, pid, SLOTS.length, 7);
+    const empty = (pid: string) => !hasAvailSoon(S, pid, 7);
     const mine = me.playerId && roster.some((p) => p.id === me.playerId) ? me.playerId : null;
     const missing = mine ? [] : roster.filter((p) => empty(p.id));
     const remind = mine ? empty(mine) : can("coach") && missing.length > 0;
@@ -286,7 +275,7 @@ function Poster({ compact }: { compact?: boolean }) {
       {cards}
       {!hasAv && <p className="pz-hint">Renseigne les disponibilités de chacun avec « Modifier les dispos » pour voir les créneaux d’entraînement.</p>}
       <div className="pz-g">
-        <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Programme</span>{SLOTS.map((l) => <span key={l}>{l}</span>)}</div>
+        <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Programme</span>{ALL_SLOTS.map((s) => <span key={s.id}>{s.label}</span>)}</div>
         {days.map((x) => (
           <div key={x.key} className={`pz-row${x.today ? " today" : ""}${x.matches.length ? " match" : ""}`}>
             <div className="pz-day">
@@ -323,12 +312,14 @@ function Poster({ compact }: { compact?: boolean }) {
               })}
             </div>
             {x.slots.map((c, si) => {
+              const s = ALL_SLOTS[si];
+              if (!c) return <div key={s.id} className="pz-s off" data-l={s.short} title={`Pas de créneau ${s.label} en semaine`} aria-hidden="true" />;
               const isTop = !topDone && !x.matches.length && bestSc > 0 && c.sc === bestSc;
               if (isTop) topDone = true;
-              const id = `${x.key}-${si}`;
+              const id = `${x.key}-${s.id}`;
               const cls = `pz-s${n && c.ok === n ? " full" : n && c.ok + c.may === n ? " near" : ""}${isTop ? " top" : ""}${openSlot === id ? " open" : ""}`;
               return (
-                <div key={si} className={cls} data-l={SLOTS[si].slice(0, 3)} title={`${c.ok}/${n} dispos${c.may ? `, ${c.may} peut-être` : ""}`}
+                <div key={s.id} className={cls} data-l={s.short} title={`${c.ok}/${n} dispos${c.may ? `, ${c.may} peut-être` : ""}`}
                   onClick={() => setOpenSlot(openSlot === id ? "" : id)}>
                   <span className="pz-p">
                     {roster.map((p, j) => <i key={p.id} className={AVN[c.v[j]]} title={`${p.name} : ${AVT[c.v[j]]}`}><RoleIcon role={p.role} /></i>)}

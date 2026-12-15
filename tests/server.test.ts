@@ -3,6 +3,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { handle } from "../server/app";
+import { db } from "../server/db";
 import { game, series } from "./fixtures";
 
 const BASE = "http://localhost";
@@ -141,6 +142,32 @@ describe("espace coach", () => {
     expect((await call("GET", "/api/state")).data.formCfg).toEqual(cfg);
     expect((await call("PUT", "/api/team/form", { ...cfg, goodW: 3, badW: 3 })).status).toBe(400);
     expect((await call("PUT", "/api/team/form", { ...cfg, goodW: 12 })).status).toBe(400);
+  });
+});
+
+describe("disponibilités", () => {
+  it("enregistre les nouveaux créneaux et refuse les autres", async () => {
+    const pid = (await call("GET", "/api/state")).data.players[0].id;
+    expect((await call("PUT", "/api/avail", { playerId: pid, slot: "1-2030", status: 1 })).status).toBe(200);
+    expect((await call("PUT", "/api/avail", { playerId: pid, slot: "2026-12-19-1500", status: 2 })).status).toBe(200);
+    // 15h en semaine, ancien créneau numéroté, créneau inconnu
+    for (const slot of ["1-1500", "2026-12-14-1500", "1-2", "2026-12-14-0", "1-1800"]) {
+      expect((await call("PUT", "/api/avail", { playerId: pid, slot, status: 1 })).status).toBe(400);
+    }
+    const av = (await call("GET", "/api/state")).data.avail[pid];
+    expect(av).toMatchObject({ "1-2030": 1, "2026-12-19-1500": 2 });
+  });
+  it("ignore les anciennes clés en base, puis les efface à la modification suivante", async () => {
+    const pid = (await call("GET", "/api/state")).data.players[1].id;
+    const d = await db();
+    const old = ["0-0", "3-2", "2099-01-05-1"];
+    for (const k of old) await d.query("insert into availability (player_id, slot, status) values ($1,$2,1)", [pid, k]);
+    const r = await call("GET", "/api/state");
+    expect(r.status).toBe(200);
+    expect(r.data.avail[pid]).toBeUndefined();
+    expect((await call("PUT", "/api/avail", { playerId: pid, slot: "0-2100", status: 1 })).status).toBe(200);
+    const rows = await d.query<{ slot: string }>("select slot from availability where player_id = $1", [pid]);
+    expect(rows.map((x) => x.slot)).toEqual(["0-2100"]);
   });
 });
 

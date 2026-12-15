@@ -9,6 +9,7 @@ import { proMeta } from "./meta";
 import { enqueue, kickWorker, lockState, noteOrigin, queueAll, queueState, readStat, type QueueRow } from "./worker";
 import { DISCORD_RE, discordLine, postDiscord } from "./discord";
 import { Creds, RoleZ, SeriesZ, type SeriesIn } from "./validation";
+import { isAvailKey } from "../src/lib/slots";
 import {
   atLeast, checkPassword, clearCookie, currentMember, hashPassword, sessionCookie,
   type Member, type Role,
@@ -101,13 +102,15 @@ async function loadState() {
     "select name, region, logo_v, logo <> '' as has_logo, form_cfg from team where id = 1");
   const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean; pool: unknown[]; alts: string[]; icon: number | null }>(
     "select id, name, role, riot_id, active, pool, alts, icon from players order by sort, id");
-  // Dispos : la semaine type (« 1-2 ») et les dates précises (« 2026-12-01-2 ») à partir de 14 jours en arrière.
+  // Dispos : la semaine type (« 1-2030 ») et les dates précises (« 2026-12-01-2030 ») à partir de 14 jours en arrière.
   const av = await q<{ player_id: string; slot: string; status: number }>(
     `select player_id, slot, status from availability
-     where slot not like '____-__-__-_' or slot >= to_char(now() - interval '14 days', 'YYYY-MM-DD')`);
+     where slot not like '____-__-__-%' or slot >= to_char(now() - interval '14 days', 'YYYY-MM-DD')`);
   const shaped = await loadSeries();
   const avail: Record<string, Record<string, number>> = {};
-  av.forEach((r) => { (avail[r.player_id] ||= {})[r.slot] = r.status; });
+  // Les anciennes clés (créneaux numérotés 0 à 2, d'autres horaires) ne sont pas envoyées ; elles sont effacées
+  // à la prochaine modification des dispos du joueur.
+  av.forEach((r) => { if (isAvailKey(r.slot)) (avail[r.player_id] ||= {})[r.slot] = r.status; });
   // Planifiés : à venir et des 30 derniers jours (pour relier un résultat à son créneau).
   const planned = await q<Record<string, string | number>>(
     `select id, kind, date, time, opp, opgg, fmt, comp, phase, notes, goal from planned
@@ -617,14 +620,18 @@ route("DELETE", "/api/planned/:id", "coach", async ({ p }) => {
 route("PUT", "/api/avail", "player", async ({ req, me }) => {
   const c = await body(req, z.object({
     playerId: z.string().max(40),
-    // « jour-créneau » pour la semaine type, « AAAA-MM-JJ-créneau » pour une date précise
-    slot: z.string().regex(/^(?:[0-6]|\d{4}-\d{2}-\d{2})-[0-2]$/),
+    // « jour-créneau » pour la semaine type, « AAAA-MM-JJ-créneau » pour une date précise ; créneau proposé ce jour-là
+    slot: z.string().max(20).refine(isAvailKey, "Créneau inconnu pour ce jour."),
     status: z.number().int().min(0).max(3),
   }));
   if (!atLeast(me, "coach") && me.player_id !== c.playerId) {
     throw new HttpError(403, "Tu ne peux modifier que tes propres disponibilités.");
   }
   const d = await db();
+  // Anciennes clés du joueur (créneaux d'avant, plus proposés) : effacées, elles ne correspondent à aucun horaire actuel.
+  const stale = (await d.query<{ slot: string }>("select slot from availability where player_id = $1", [c.playerId]))
+    .map((r) => r.slot).filter((k) => !isAvailKey(k));
+  if (stale.length) await d.query("delete from availability where player_id = $1 and slot in (select jsonb_array_elements_text($2::jsonb))", [c.playerId, JSON.stringify(stale)]);
   if (c.status === 0) await d.query("delete from availability where player_id = $1 and slot = $2", [c.playerId, c.slot]);
   else await d.query(
     `insert into availability (player_id, slot, status) values ($1,$2,$3)
@@ -845,7 +852,7 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
       select x.id, case when exists (select 1 from members m where m.id = x.author) then x.author end, x.body, x.vis, x.shared, x.links, x.tags, x.status, x.created_at, x.updated_at
       from jsonb_populate_recordset(null::notes, $1::jsonb) x where x.vis <> 'private' on conflict (id) do nothing`, [j(t.notes)]] as Stmt] : []),
     [`insert into availability select a.* from jsonb_populate_recordset(null::availability, $1::jsonb) a
-      where exists (select 1 from players p where p.id = a.player_id)`, [j(t.availability)]],
+      where exists (select 1 from players p where p.id = a.player_id)`, [j(t.availability.filter((r) => isAvailKey(String(r.slot))))]],
   ];
   await (await db()).tx(st);
   return json({ series: t.series.length, games: t.games.length });
@@ -870,7 +877,8 @@ route("POST", "/api/legacy-import", "admin", async ({ req, me }) => {
   for (const [pid, slots] of Object.entries(c.avail)) {
     if (!c.players.some((p) => p.id === pid)) continue;
     for (const [slot, status] of Object.entries(slots)) {
-      if (!/^[0-6]-[0-2]$/.test(slot) || !status) continue;
+      // Les dispos de la v60 suivent les anciens créneaux numérotés : elles ne correspondent plus et sont ignorées.
+      if (!/^[0-6]-\d{4}$/.test(slot) || !isAvailKey(slot) || !status) continue;
       st.push([`insert into availability (player_id, slot, status) values ($1,$2,$3)
         on conflict (player_id, slot) do update set status = $3`, [pid, slot, status]]);
     }

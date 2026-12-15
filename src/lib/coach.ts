@@ -3,7 +3,7 @@
  * et le suivi des objectifs d'entraînement.
  */
 import { hasAvailSoon } from "./avail";
-import { isoD, SLOTS } from "./format";
+import { isoD } from "./format";
 import type { FormCfg, Player, Series, TeamState } from "./types";
 
 const DAY = 864e5;
@@ -49,7 +49,7 @@ export function plannedTodos(S: TeamState, now = Date.now()): Todo[] {
 /** Joueurs actifs sans dispos sur les 7 prochains jours, et sans compte Riot. */
 export function rosterTodos(S: TeamState, roster: Player[]) {
   return {
-    noAvail: roster.filter((p) => !hasAvailSoon(S, p.id, SLOTS.length, 7)),
+    noAvail: roster.filter((p) => !hasAvailSoon(S, p.id, 7)),
     noRiot: roster.filter((p) => !p.riotId),
   };
 }
