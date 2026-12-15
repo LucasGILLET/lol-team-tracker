@@ -480,3 +480,103 @@ describe("export en un clic", () => {
     expect((await call("GET", "/api/export/inbox")).data.items).toHaveLength(0);
   });
 });
+
+describe("champions de la semaine", () => {
+  it("enregistre l'objectif (staff seulement) et refuse une semaine incohérente", async () => {
+    const { weekOf } = await import("../src/lib/coach");
+    const wk = weekOf();
+    const pid = (await call("GET", "/api/state")).data.players[1].id;
+    const goal = { pid, week: wk.week, start: wk.start, champs: [{ c: "Ahri", n: 3 }, { c: "ahri", n: 9 }, { c: "Wukong" }] };
+    const r = await call("PUT", "/api/champ-goals", goal);
+    expect(r.status).toBe(200);
+    // Doublon retiré, 5 games par défaut.
+    expect(r.data.champs).toEqual([{ c: "Ahri", n: 3 }, { c: "Wukong", n: 5 }]);
+    expect((await call("GET", "/api/state")).data.champGoals).toEqual([{ pid, week: wk.week, start: wk.start, champs: r.data.champs }]);
+    const tue = new Date(wk.start + 864e5);
+    const tueIso = `${tue.getFullYear()}-${String(tue.getMonth() + 1).padStart(2, "0")}-${String(tue.getDate()).padStart(2, "0")}`;
+    expect((await call("PUT", "/api/champ-goals", { ...goal, week: tueIso })).status).toBe(400);
+    expect((await call("PUT", "/api/champ-goals", { ...goal, start: wk.start + 3 * 864e5 })).status).toBe(400);
+    expect((await call("PUT", "/api/champ-goals", { ...goal, pid: "inconnu" })).status).toBe(400);
+    expect((await call("PUT", "/api/champ-goals", { ...goal, champs: [{ c: "Ahri", n: 0 }] })).status).toBe(400);
+    // Un joueur ne peut pas le modifier.
+    const inv = await call("POST", "/api/invites", { role: "player", playerId: pid });
+    await call("POST", `/api/invites/${inv.data.token}/accept`, { name: "cg", email: "cg@test.local", password: "motdepasse-test" });
+    const saved = cookie;
+    cookie = (await call("POST", "/api/login", { email: "cg@test.local", password: "motdepasse-test" })).set!.split(";")[0];
+    try {
+      expect((await call("PUT", "/api/champ-goals", goal)).status).toBe(403);
+      expect((await call("GET", "/api/champ-goals/progress")).status).toBe(200); // lecture : tout le monde
+    } finally { cookie = saved; }
+    expect((await call("PUT", "/api/champ-goals", { ...goal, champs: [] })).status).toBe(200);
+    expect((await call("GET", "/api/state")).data.champGoals).toEqual([]);
+  });
+
+  it("lit à part les parties classées et normales de la semaine, sur tous les comptes, sans toucher aux profils", async () => {
+    process.env.RIOT_API_KEY = "test";
+    const { weekOf, champGoalProgress } = await import("../src/lib/coach");
+    const { cacheGet, cachePut } = await import("../server/riot");
+    const { db } = await import("../server/db");
+    const wk = weekOf();
+    const pid = (await call("GET", "/api/state")).data.players[2].id;
+    await (await db()).query("update players set riot_id = 'CgMain#EUW', alts = '[\"CgAlt#EUW\"]'::jsonb where id = $1", [pid]);
+    const t = (h: number) => Math.min(Date.now() - 1000, wk.start + h * 3600e3);
+    // Partie classée déjà lue pour les profils : réutilisée, pas relue chez Riot.
+    await cachePut("m:EUW1_9001", { at: t(1), q: 420, parts: [{ p: "PM", c: "Ahri", r: "MIDDLE", w: true, k: 1, d: 1, a: 1 }] }, 3600);
+    const M: Record<string, [string, number, string]> = {
+      EUW1_9002: ["PM", 400, "Ahri"], EUW1_9003: ["PM", 450, "Ahri"], EUW1_9004: ["PA", 490, "Ahri"], EUW1_9005: ["PA", 440, "MonkeyKing"],
+    };
+    const calls: string[] = [];
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url); calls.push(u.pathname + u.search);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname.includes("/by-riot-id/CgMain")) return ok({ puuid: "PM" });
+      if (u.pathname.includes("/by-riot-id/CgAlt")) return ok({ puuid: "PA" });
+      if (u.pathname.endsWith("/by-puuid/PM/ids")) return ok(["EUW1_9001", "EUW1_9002", "EUW1_9003"]);
+      if (u.pathname.endsWith("/by-puuid/PA/ids")) return ok(["EUW1_9004", "EUW1_9005"]);
+      const id = u.pathname.split("/").pop()!;
+      const [p, q, c] = M[id];
+      return ok({ info: { gameCreation: t(2), queueId: q, participants: [{ puuid: p, championName: c, teamPosition: "", win: true, kills: 0, deaths: 0, assists: 0 }] } });
+    });
+    try {
+      // Pas d'objectif : aucune lecture chez Riot.
+      expect((await call("GET", "/api/champ-goals/progress")).data.games).toEqual({});
+      expect(calls).toEqual([]);
+      await call("PUT", "/api/champ-goals", { pid, week: wk.week, start: wk.start, champs: [{ c: "Ahri", n: 3 }, { c: "Wukong", n: 2 }] });
+      const r = await call("GET", "/api/champ-goals/progress");
+      expect(r.status).toBe(200);
+      expect(r.data.pending).toBe(false);
+      const ids = calls.filter((c) => c.includes("/ids?"));
+      expect(ids).toHaveLength(2);
+      // Sans filtre « classée », depuis le lundi de la semaine.
+      ids.forEach((c) => { expect(c).not.toContain("type="); expect(c).toContain(`startTime=${Math.floor(wk.start / 1000)}`); });
+      expect(calls.some((c) => c.endsWith("/EUW1_9001"))).toBe(false);
+      const games = r.data.games[pid];
+      expect(games.map((g: { id: string }) => g.id).sort()).toEqual(["EUW1_9001", "EUW1_9002", "EUW1_9003", "EUW1_9004", "EUW1_9005"]);
+      expect(games.find((g: { id: string }) => g.id === "EUW1_9004").acc).toBe("CgAlt#EUW");
+      const goal = (await call("GET", "/api/state")).data.champGoals[0];
+      const p = champGoalProgress(goal, games);
+      expect(p.rows.map((x) => x.have)).toEqual([3, 1]); // Ahri : classée + normale + partie rapide (pas l'ARAM) ; Wukong : flex
+      // Seules les parties classées sont gardées comme parties complètes (réutilisables par les profils).
+      expect(await cacheGet("m:EUW1_9005")).toBeTruthy();
+      expect(await cacheGet("m:EUW1_9002")).toBeUndefined();
+      expect(await cacheGet("m:EUW1_9003")).toBeUndefined();
+      // Rien n'est ajouté aux listes des profils (parties classées).
+      const prof = await (await db()).query("select key from riot_cache where key in ('rk90:europe:PM', 'rk90:europe:PA') or key like 'prof:%cg%'");
+      expect(prof).toEqual([]);
+      // Deuxième lecture : tout vient de la base.
+      const n = calls.length;
+      await call("GET", "/api/champ-goals/progress");
+      expect(calls.length).toBe(n);
+      // « Mettre à jour » : seule la liste est relue, pas les parties déjà comptées.
+      await (await db()).query("update riot_cache set data = jsonb_set(data, '{at}', to_jsonb((extract(epoch from now()) * 1000)::bigint - 120000)) where key like 'wk:%'");
+      await call("GET", "/api/champ-goals/progress?refresh=1");
+      expect(calls.slice(n).every((c) => c.includes("/ids?"))).toBe(true);
+      expect(calls.length).toBe(n + 2);
+    } finally {
+      vi.stubGlobal("fetch", real);
+      await call("PUT", "/api/champ-goals", { pid, week: wk.week, start: wk.start, champs: [] });
+      await (await db()).query("update players set riot_id = null, alts = '[]'::jsonb where id = $1", [pid]);
+    }
+  });
+});

@@ -15,6 +15,7 @@ import { RoleIcon } from "../../components/icons";
 import { Badge } from "../../components/Champ";
 import { TrendCard } from "../../components/Trend";
 import { PlacementCard } from "../../components/Placement";
+import { ChampWeekBoard } from "../../components/ChampGoals";
 
 const Q_NAME: Record<number, string> = { 420: "Solo/Duo", 440: "Flex" };
 
@@ -25,6 +26,7 @@ export function PrepPlayers({ initial }: { initial?: string }) {
   if (!pl) return <section className="card mut">Aucun joueur actif dans l'effectif.</section>;
   return (
     <>
+      <ChampWeekBoard />
       <div className="stabs" role="tablist" aria-label="Joueur">
         {roster.map((p) => (
           <button key={p.id} role="tab" aria-selected={p.id === pl.id} className={p.id === pl.id ? "on" : ""} onClick={() => setPid(p.id)}><RoleIcon role={p.role} />{p.name}</button>

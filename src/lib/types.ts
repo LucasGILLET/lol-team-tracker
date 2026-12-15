@@ -140,6 +140,19 @@ export interface Objective {
   closedAt: string;
 }
 
+/**
+ * Objectif « champions à jouer cette semaine » fixé par le coach à un joueur : pour chaque champion, le nombre de games
+ * à atteindre du lundi au dimanche (parties classées et normales, tous ses comptes Riot).
+ */
+export interface ChampGoal {
+  pid: string;
+  /** Lundi de la semaine (AAAA-MM-JJ). */
+  week: string;
+  /** Lundi 0 h (ms) : la semaine compte à partir de là, pendant 7 jours. */
+  start: number;
+  champs: { c: string; n: number }[];
+}
+
 /** Ce que le coach considère comme « en forme », « en difficulté » ou « inactif » (parties classées). */
 export interface FormCfg {
   /** Nombre de dernières parties regardées. */
@@ -170,6 +183,7 @@ export interface TeamState {
   tournois: Series[];
   planned: Planned[];
   objectives?: Objective[];
+  champGoals?: ChampGoal[];
   formCfg?: FormCfg;
 }
 

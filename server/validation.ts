@@ -81,3 +81,18 @@ export const Creds = z.object({
   email: z.string().trim().toLowerCase().email().max(120),
   password: z.string().min(8, "8 caractères minimum").max(200),
 });
+
+/** Objectif « champions à jouer cette semaine » (espace coach). Liste vide : objectif retiré. */
+export const ChampGoalZ = z.object({
+  pid: z.string().trim().min(1).max(40),
+  /** Lundi de la semaine (AAAA-MM-JJ). */
+  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date AAAA-MM-JJ attendue")
+    .refine((w) => new Date(w + "T00:00:00Z").getUTCDay() === 1, "la semaine commence un lundi"),
+  /** Lundi 0 h chez le coach (ms) : la semaine compte à partir de ce moment, pendant 7 jours. */
+  start: z.number().int().positive(),
+  champs: z.array(z.object({
+    c: z.string().trim().min(1).max(40),
+    n: z.number().int().min(1, "au moins 1 game").max(30, "30 games au plus").default(5),
+  })).max(8, "8 champions au plus"),
+}).refine((g) => Math.abs(g.start - Date.parse(g.week + "T00:00:00Z")) <= 15 * 3600e3, { message: "début de semaine incohérent", path: ["start"] });
+export type ChampGoalIn = z.infer<typeof ChampGoalZ>;

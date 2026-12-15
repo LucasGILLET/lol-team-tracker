@@ -188,6 +188,18 @@ create table if not exists objectives (
   closed_at  timestamptz,
   created_by uuid references members(id) on delete set null
 );
+-- Objectif « champions à jouer cette semaine » d'un joueur : semaine du lundi (week, AAAA-MM-JJ), début de la semaine
+-- chez le coach (start_ms : lundi 0 h, heure de son appareil), champions et nombre de games à atteindre ([{ c, n }]).
+-- Compté sur les parties classées ET normales de tous ses comptes (lecture à part, voir weekGames dans server/riot.ts).
+create table if not exists champ_goals (
+  player_id  text not null references players(id) on delete cascade,
+  week       text not null,
+  start_ms   bigint not null,
+  champs     jsonb not null default '[]',
+  updated_at timestamptz not null default now(),
+  created_by uuid references members(id) on delete set null,
+  primary key (player_id, week)
+);
 -- Ce que le coach considère comme « en forme » / « en difficulté » / « inactif » (seuils, voir src/lib/coach.ts).
 alter table team add column if not exists form_cfg jsonb;
 

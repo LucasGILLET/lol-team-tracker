@@ -4,11 +4,11 @@
  */
 import { z } from "zod";
 import { db, type Stmt } from "./db";
-import { Budget, cachePrune, checkRiotId, playerStep, RiotError, type Profile } from "./riot";
+import { Budget, cachePrune, checkRiotId, playerStep, RiotError, weekGames, type Profile, type WeekLite } from "./riot";
 import { proMeta } from "./meta";
 import { enqueue, kickWorker, lockState, noteOrigin, queueAll, queueState, readStat, type QueueRow } from "./worker";
 import { DISCORD_RE, discordLine, postDiscord } from "./discord";
-import { Creds, RoleZ, SeriesZ, type SeriesIn } from "./validation";
+import { ChampGoalZ, Creds, RoleZ, SeriesZ, type SeriesIn } from "./validation";
 import { isAvailKey } from "../src/lib/slots";
 import {
   atLeast, checkPassword, clearCookie, currentMember, hashPassword, sessionCookie,
@@ -119,6 +119,10 @@ async function loadState() {
   const objectives = await q<Record<string, string>>(
     `select id, target, text, status, to_char(created_at, 'YYYY-MM-DD') as "createdAt", coalesce(to_char(closed_at, 'YYYY-MM-DD'), '') as "closedAt"
      from objectives where status = 'active' or closed_at > now() - interval '60 days' order by created_at`);
+  // Champions de la semaine : objectifs des deux dernières semaines (l'appli garde celui de la semaine en cours).
+  const champGoals = await q<{ pid: string; week: string; start: string; champs: { c: string; n: number }[] }>(
+    `select player_id as pid, week, start_ms::text as start, champs from champ_goals
+     where start_ms > (extract(epoch from now()) * 1000)::bigint - 14 * 86400000 order by week`);
   return {
     team: team?.name || "Mon équipe",
     region: team?.region || "euw",
@@ -133,6 +137,7 @@ async function loadState() {
     tournois: shaped.filter((s) => s.kind === "tournoi"),
     planned,
     objectives,
+    champGoals: champGoals.map((g) => ({ ...g, start: Number(g.start) })),
     ...(team?.form_cfg ? { formCfg: team.form_cfg } : {}),
   };
 }
@@ -342,6 +347,58 @@ route("PUT", "/api/objectives", "coach", async ({ req, me }) => {
 route("DELETE", "/api/objectives/:id", "coach", async ({ p }) => {
   await (await db()).query("delete from objectives where id = $1", [p.id]);
   return json({ ok: true });
+});
+
+// Objectif « champions à jouer cette semaine » d'un joueur (staff seulement). Liste vide : objectif retiré.
+route("PUT", "/api/champ-goals", "coach", async ({ req, me }) => {
+  const c = await body(req, ChampGoalZ);
+  const d = await db();
+  if (!(await d.query("select 1 from players where id = $1", [c.pid])).length) throw new HttpError(400, "Joueur inconnu.");
+  const seen = new Set<string>();
+  const champs = c.champs.filter((x) => { const k = x.c.toLowerCase().replace(/[^a-z0-9]/g, ""); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+  if (!champs.length) await d.query("delete from champ_goals where player_id = $1 and week = $2", [c.pid, c.week]);
+  else await d.query(
+    `insert into champ_goals (player_id, week, start_ms, champs, created_by) values ($1,$2,$3,$4::jsonb,$5)
+     on conflict (player_id, week) do update set start_ms = $3, champs = $4::jsonb, updated_at = now()`,
+    [c.pid, c.week, c.start, JSON.stringify(champs), me.id]);
+  return json({ ok: true, champs });
+});
+
+/**
+ * Parties de la semaine des joueurs qui ont un objectif champions en cours : classées ET normales, sur tous leurs comptes.
+ * Lecture légère et à part (voir weekGames) : rien de tout ça ne va dans les profils ni les stats.
+ * Chaque appel avance tant qu'il a du temps et du quota ; `pending` : appeler de nouveau (après `wait` s) pour la suite.
+ * ?refresh=1 : relire chez Riot les listes lues il y a plus d'une minute (au lieu de 30).
+ */
+route("GET", "/api/champ-goals/progress", "player", async ({ req }) => {
+  const refresh = new URL(req.url).searchParams.get("refresh") === "1";
+  const d = await db();
+  const now = Date.now();
+  const rows = await d.query<{ pid: string; start: string; riot_id: string | null; alts: string[] | null }>(
+    `select g.player_id as pid, g.start_ms::text as start, p.riot_id, p.alts from champ_goals g join players p on p.id = g.player_id
+     where p.active and g.start_ms <= $1 and g.start_ms + 7 * 86400000 > $1 and jsonb_array_length(g.champs) > 0`, [now]);
+  const region = await teamRegion();
+  let b = new Budget(process.env.RIOT_API_KEY ? now + 6000 : 0);
+  const games: Record<string, (WeekLite & { acc: string })[]> = {};
+  let pending = false, error: string | undefined, readAt = now;
+  for (const r of rows) {
+    const accts = r.riot_id ? [...new Set([r.riot_id, ...(r.alts || [])])] : [];
+    const out = (games[r.pid] = [] as (WeekLite & { acc: string })[]);
+    for (const acc of accts) {
+      let w;
+      try { w = await weekGames(acc, region, b, Number(r.start), refresh); }
+      catch (e) {
+        // Clé refusée ou Riot en panne : on continue avec ce qui est en base.
+        error ||= e instanceof RiotError ? e.message : "Riot ne répond pas.";
+        b = new Budget(0);
+        w = await weekGames(acc, region, b, Number(r.start));
+      }
+      if (!w.fresh) pending = true;
+      if (w.at) readAt = Math.min(readAt, w.at);
+      out.push(...w.games.map((g) => ({ ...g, acc })));
+    }
+  }
+  return json({ games, pending: pending && !error && !!process.env.RIOT_API_KEY, wait: b.wait, at: readAt, ...(error ? { error } : {}) });
 });
 
 route("PUT", "/api/team/form", "coach", async ({ req }) => {
@@ -795,7 +852,7 @@ route("DELETE", "/api/invites/:token", "admin", async ({ p }) => {
 });
 
 // --- sauvegarde complète (admin) : toutes les données de l'équipe, sans les comptes ni les mots de passe
-const BACKUP_TABLES = ["players", "series", "games", "planned", "availability", "objectives"] as const;
+const BACKUP_TABLES = ["players", "series", "games", "planned", "availability", "objectives", "champ_goals"] as const;
 route("GET", "/api/backup", "admin", async () => {
   const d = await db();
   const [team] = await d.query("select name, region, logo, logo_v, form_cfg from team where id = 1");
@@ -822,6 +879,7 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
       availability: z.array(z.record(z.unknown())).max(50000),
       // Absent des sauvegardes faites avant l'espace coach.
       objectives: z.array(z.record(z.unknown())).max(5000).default([]),
+      champ_goals: z.array(z.record(z.unknown())).max(5000).default([]),
       notes: z.array(z.record(z.unknown())).max(20000).optional(),
     }),
   }));
@@ -836,6 +894,7 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
     ["delete from series", []],
     ["delete from planned", []],
     ["delete from objectives", []],
+    ["delete from champ_goals", []],
     // Les notes privées ne sont pas dans la sauvegarde : elles sont gardées. Une sauvegarde d'avant les notes n'y touche pas.
     ...(t.notes ? [["delete from notes where vis <> 'private'", []] as Stmt] : []),
     [`insert into players (id, name, role, riot_id, sort, active)
@@ -847,6 +906,8 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
     ["insert into planned select * from jsonb_populate_recordset(null::planned, $1::jsonb)", [j(t.planned)]],
     ["insert into objectives select * from jsonb_populate_recordset(null::objectives, $1::jsonb) o where o.target = 'team' or exists (select 1 from players p where p.id = o.target)",
       [j(t.objectives.map((r) => ({ ...r, created_by: null })))]],
+    ["insert into champ_goals select * from jsonb_populate_recordset(null::champ_goals, $1::jsonb) g where exists (select 1 from players p where p.id = g.player_id)",
+      [j(t.champ_goals.map((r) => ({ ...r, created_by: null })))]],
     // Auteur qui n'existe plus sur ce site : la note reste, sans auteur.
     ...(t.notes ? [[`insert into notes (id, author, body, vis, shared, links, tags, status, created_at, updated_at)
       select x.id, case when exists (select 1 from members m where m.id = x.author) then x.author end, x.body, x.vis, x.shared, x.links, x.tags, x.status, x.created_at, x.updated_at

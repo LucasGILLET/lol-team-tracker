@@ -6,7 +6,9 @@ import { useState, type ReactNode } from "react";
 import { useApp } from "../lib/ctx";
 import { api } from "../lib/api";
 import { fd, isoD, plural } from "../lib/format";
-import type { Objective } from "../lib/types";
+import { currentChampGoal } from "../lib/coach";
+import type { Objective, Player } from "../lib/types";
+import { ChampGoalLine, PlayerChampGoal } from "./ChampGoals";
 import { RoleIcon } from "./icons";
 import { NavIcon } from "./MobileNav";
 
@@ -50,7 +52,7 @@ export function ObjectivesBoard({ after }: { after?: ReactNode }) {
       <p className="mut oj-i">Ce que tu demandes de travailler en ce moment, à l’équipe et à chaque joueur. Chaque joueur voit les siens et ceux de l’équipe sur son profil.</p>
       <div className="oj-grid">
         <Panel target="team" title="Équipe" icon={<NavIcon tab="home" />} list={byTarget(active, "team")} wide />
-        {roster.map((p) => <Panel key={p.id} target={p.id} title={p.name} icon={<RoleIcon role={p.role} />} list={byTarget(active, p.id)} />)}
+        {roster.map((p) => <Panel key={p.id} target={p.id} title={p.name} icon={<RoleIcon role={p.role} />} list={byTarget(active, p.id)} player={p} />)}
       </div>
       {closed.length > 0 && (
         <section className="card oj-hist">
@@ -63,7 +65,7 @@ export function ObjectivesBoard({ after }: { after?: ReactNode }) {
   );
 }
 
-function Panel({ target, title, icon, list, wide }: { target: string; title: string; icon: ReactNode; list: Objective[]; wide?: boolean }) {
+function Panel({ target, title, icon, list, wide, player }: { target: string; title: string; icon: ReactNode; list: Objective[]; wide?: boolean; player?: Player }) {
   const { put } = useObjActions();
   const [txt, setTxt] = useState("");
   const add = async () => { const t = txt.trim(); if (t && (await put({ target, text: t, status: "active" }))) setTxt(""); };
@@ -77,6 +79,7 @@ function Panel({ target, title, icon, list, wide }: { target: string; title: str
           aria-label={`Nouvel objectif pour ${title}`} />
         <button type="submit" disabled={!txt.trim()}>Ajouter</button>
       </form>
+      {player && <ChampGoalLine player={player} />}
     </section>
   );
 }
@@ -154,11 +157,13 @@ export function PlayerObjectives({ pid }: { pid: string }) {
   const { S } = useApp();
   const active = (S.objectives || []).filter((o) => o.status === "active");
   const mine = byTarget(active, pid), team = byTarget(active, "team");
-  if (!mine.length && !team.length) return null;
+  const champs = currentChampGoal(S, pid);
+  if (!mine.length && !team.length && !champs) return null;
   return (
     <section className="pp-card oj-pl">
       <h2>Objectifs du moment</h2>
       <div className="oj-pl-g">
+        {champs && <PlayerChampGoal goal={champs} />}
         {mine.length > 0 && <div><span className="oj-k">Personnels</span><ul>{mine.map((o) => <li key={o.id}>{o.text}</li>)}</ul></div>}
         {team.length > 0 && <div><span className="oj-k">Équipe</span><ul>{team.map((o) => <li key={o.id}>{o.text}</li>)}</ul></div>}
       </div>

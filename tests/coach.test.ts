@@ -1,6 +1,9 @@
 /** Tests de l'espace coach : liste « À faire » et bilan des objectifs. */
 import { describe, expect, it } from "vitest";
-import { FORM_DEFAULT, goalStats, moodOf, plannedTodos, rosterTodos, seriesTodos } from "../src/lib/coach";
+import {
+  champGoalProgress, currentChampGoal, FORM_DEFAULT, goalStats, moodOf, plannedTodos, rosterTodos, seriesTodos, weekOf, type WeekLiteGame,
+} from "../src/lib/coach";
+import type { ChampGoal } from "../src/lib/types";
 import { game, series, state } from "./fixtures";
 
 const NOW = new Date("2026-12-10T12:00:00").getTime();
@@ -76,5 +79,75 @@ describe("moodOf", () => {
     const c = { ...FORM_DEFAULT, n: 5, minGames: 5, goodW: 4, badW: 1, goodLp: 0, badLp: 0 };
     expect(moodOf(W(4), null, 1, c).k).toBe("ok"); // 4 sur les 5 dernières
     expect(moodOf(W(5), -200, 1, c).k).toBe("ok"); // LP ignorés
+  });
+});
+
+describe("champions de la semaine", () => {
+  const mon = new Date("2026-12-14T00:00:00").getTime();
+  const at = (d: string) => new Date(d).getTime();
+  const goal: ChampGoal = { pid: "p0", week: "2026-12-14", start: mon, champs: [{ c: "Ahri", n: 3 }, { c: "Wukong", n: 2 }, { c: "Kai'Sa", n: 5 }] };
+  let id = 0;
+  const g = (c: string, d: string, q = 420, acc = "Main#EUW"): WeekLiteGame => ({ id: "EUW1_" + ++id, at: at(d), q, c, acc });
+
+  it("trouve la semaine du lundi au dimanche (heure de l'appareil)", () => {
+    expect(weekOf(new Date("2026-12-16T15:00:00"))).toMatchObject({ week: "2026-12-14", start: mon });
+    expect(weekOf(new Date("2026-12-14T00:00:00")).week).toBe("2026-12-14");
+    expect(weekOf(new Date("2026-12-20T23:59:00")).week).toBe("2026-12-14");
+    expect(weekOf(new Date("2026-12-21T00:00:00")).week).toBe("2026-12-21");
+    expect(weekOf(new Date("2026-12-16T15:00:00")).end).toBe(at("2026-12-21T00:00:00"));
+  });
+
+  it("ne garde que l'objectif de la semaine en cours", () => {
+    const S = state([]);
+    S.champGoals = [{ ...goal, week: "2026-12-07", start: at("2026-12-07T00:00:00") }, goal, { ...goal, pid: "p1", champs: [] }];
+    expect(currentChampGoal(S, "p0", at("2026-12-16T12:00:00"))?.week).toBe("2026-12-14");
+    expect(currentChampGoal(S, "p0", at("2026-12-10T12:00:00"))?.week).toBe("2026-12-07");
+    expect(currentChampGoal(S, "p0", at("2026-12-22T12:00:00"))).toBeUndefined();
+    expect(currentChampGoal(S, "p1", at("2026-12-16T12:00:00"))).toBeUndefined(); // liste vide = pas d'objectif
+  });
+
+  it("compte seulement les parties de la semaine", () => {
+    const p = champGoalProgress(goal, [
+      g("Ahri", "2026-12-13T23:59:00"), // dimanche d'avant
+      g("Ahri", "2026-12-14T00:00:00"),
+      g("Ahri", "2026-12-20T23:59:00"),
+      g("Ahri", "2026-12-21T00:00:00"), // lundi d'après
+    ]);
+    expect(p.rows[0]).toMatchObject({ c: "Ahri", n: 3, have: 2, done: false });
+  });
+
+  it("additionne tous les comptes, sans compter deux fois la même partie", () => {
+    const a = g("Ahri", "2026-12-15T20:00:00");
+    const p = champGoalProgress(goal, [
+      a, { ...a, acc: "Smurf#EUW" },
+      g("Ahri", "2026-12-15T21:00:00", 420, "Smurf#EUW"),
+      g("Ahri", "2026-12-16T21:00:00", 440, "Autre#EUW"),
+    ]);
+    expect(p.rows[0]).toMatchObject({ have: 3, done: true });
+    expect(p.done).toBe(1);
+  });
+
+  it("compte classées et normales, pas l'ARAM ni les modes spéciaux", () => {
+    const p = champGoalProgress(goal, [
+      g("Ahri", "2026-12-15T10:00:00", 420), g("Ahri", "2026-12-15T11:00:00", 440), g("Ahri", "2026-12-15T12:00:00", 400),
+      g("Ahri", "2026-12-15T13:00:00", 430), g("Ahri", "2026-12-15T14:00:00", 490), g("Ahri", "2026-12-15T15:00:00", 480),
+      g("Ahri", "2026-12-15T16:00:00", 450), // ARAM
+      g("Ahri", "2026-12-15T17:00:00", 1700), // Arena
+      g("Ahri", "2026-12-15T18:00:00", 900), // URF
+      g("Ahri", "2026-12-15T19:00:00", 870), // contre l'IA
+      g("Ahri", "2026-12-15T20:00:00", 0), // personnalisée
+    ]);
+    expect(p.rows[0].have).toBe(6);
+    expect(p.rows[0].byQ).toEqual({ "Solo/Duo": 1, Flex: 1, "Normale (draft)": 1, "Normale (blind)": 1, "Partie rapide": 1, Swiftplay: 1 });
+  });
+
+  it("reconnaît les noms Riot des champions (MonkeyKing = Wukong, Kaisa = Kai'Sa)", () => {
+    const p = champGoalProgress(goal, [
+      g("MonkeyKing", "2026-12-15T10:00:00"), g("MonkeyKing", "2026-12-15T11:00:00", 400),
+      ...Array.from({ length: 5 }, (_, i) => g("Kaisa", `2026-12-1${5 + (i % 2)}T1${i}:00:00`, 430)),
+      g("Ahri", "2026-12-15T12:00:00"), g("Ahri", "2026-12-15T13:00:00"), g("Ahri", "2026-12-15T14:00:00"),
+    ]);
+    expect(p.rows.map((r) => [r.c, r.have, r.done])).toEqual([["Ahri", 3, true], ["Wukong", 2, true], ["Kai'Sa", 5, true]]);
+    expect(p.all).toBe(true);
   });
 });

@@ -225,6 +225,15 @@ export interface Profile {
 interface Part { p: string; c: string; r: string; w: boolean; k: number; d: number; a: number }
 interface MatchLite { at: number; q: number; parts: Part[] }
 
+/** Une partie lue chez Riot, réduite à ce qui sert (une requête). */
+async function readMatch(reg: string, mid: string, b: Budget): Promise<MatchLite | undefined> {
+  const r = await riot<{ info: { gameCreation: number; queueId: number; participants: {
+    puuid: string; championName: string; teamPosition: string; win: boolean; kills: number; deaths: number; assists: number }[] } }>(reg, `/lol/match/v5/matches/${mid}`, b);
+  if (!r) return undefined;
+  return { at: r.info.gameCreation, q: r.info.queueId, parts: r.info.participants.map((x) => ({
+    p: x.puuid, c: x.championName, r: x.teamPosition || "", w: x.win, k: x.kills, d: x.deaths, a: x.assists })) };
+}
+
 /** « Nom#TAG » → [nom, tag] (le tag est obligatoire). */
 export function splitRiotId(id: string): [string, string] | null {
   const i = id.lastIndexOf("#");
@@ -316,13 +325,8 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
     for (const mid of pick) {
       let m = known.get(`m:${mid}`);
       if (!m && b.ok) {
-        const r = await riot<{ info: { gameCreation: number; queueId: number; participants: {
-          puuid: string; championName: string; teamPosition: string; win: boolean; kills: number; deaths: number; assists: number }[] } }>(reg, `/lol/match/v5/matches/${mid}`, b);
-        if (r) {
-          m = { at: r.info.gameCreation, q: r.info.queueId, parts: r.info.participants.map((x) => ({
-            p: x.puuid, c: x.championName, r: x.teamPosition || "", w: x.win, k: x.kills, d: x.deaths, a: x.assists })) };
-          await cachePut(`m:${mid}`, m, TTL.match);
-        }
+        m = await readMatch(reg, mid, b);
+        if (m) await cachePut(`m:${mid}`, m, TTL.match);
       }
       if (m) matches.push(m); else missing++;
     }
@@ -367,5 +371,69 @@ export async function playerStep(riotId: string, region: string, b: Budget, dept
   } catch (e) {
     if (e instanceof RetryLater) return { done: false, have: 0, need };
     throw e;
+  }
+}
+
+// ------------------------------------------------------------------ parties de la semaine (objectif « champions à jouer »)
+/**
+ * Partie de la semaine réduite à ce qu'il faut pour compter : identifiant, date (ms), file, champion (nom Riot).
+ * Lecture À PART de playerStep : la liste lue ici n'a pas de filtre « classée » (parties normales comprises),
+ * elle n'est jamais mêlée aux profils (stats, historique, forme, tendances), qui ne lisent que la liste `type=ranked`.
+ */
+export interface WeekLite { id: string; at: number; q: number; c: string }
+interface WeekList { at: number; games: WeekLite[] }
+/** Liste de la semaine relue chez Riot au plus toutes les 30 min (1 min avec « Mettre à jour »). */
+const WEEK_FRESH = 30 * 60e3, WEEK_FORCED = 60e3;
+/** Files classées : leurs parties sont aussi gardées en m:<id>, réutilisables par les profils (et inversement). */
+const RANKED_Q = new Set([420, 440]);
+
+/**
+ * Parties d'un compte depuis `start` (ms, lundi 0 h de la semaine de l'objectif), toutes files confondues.
+ * Gardées en base sous wk:<région>:<riot id>:<début> ; à chaque relecture, une requête pour la liste puis une par
+ * partie nouvelle, sauf celles déjà gardées en m:<id> (parties classées lues pour les profils).
+ * `fresh` : faux si la liste n'a pas pu être relue (budget ou quota Riot épuisé) ; elle reste utilisable.
+ */
+export async function weekGames(riotId: string, region: string, b: Budget, start: number, force = false):
+  Promise<{ games: WeekLite[]; at: number; fresh: boolean }> {
+  const reg = REGIONAL[region] || "europe";
+  const startSec = Math.floor(start / 1000);
+  const key = `wk:${reg}:${riotId.toLowerCase()}:${startSec}`;
+  const hit = await cacheGet<WeekList>(key, undefined, true);
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && age < (force ? WEEK_FORCED : WEEK_FRESH)) return { ...hit, fresh: true };
+  const old = { games: hit?.games || [], at: hit?.at || 0, fresh: false };
+  if (!b.ok || !splitRiotId(riotId)) return splitRiotId(riotId) ? old : { games: [], at: Date.now(), fresh: true };
+  // Gardée jusqu'à la fin de la semaine, et un peu après.
+  const ttl = Math.max(H, Math.ceil((start + 9 * 864e5 - Date.now()) / 1000));
+  const games = new Map(old.games.map((g) => [g.id, g]));
+  try {
+    const acc = await account(riotId, region, b);
+    if (!acc) { await cachePut(key, { at: Date.now(), games: [] }, ttl); return { games: [], at: Date.now(), fresh: true }; }
+    const ids = await riot<string[]>(reg, `/lol/match/v5/matches/by-puuid/${acc.puuid}/ids?startTime=${startSec}&start=0&count=100`, b);
+    if (!ids) return old;
+    const todo = ids.filter((id) => !games.has(id));
+    const known = await cacheGetMany<MatchLite>(todo.map((mid) => `m:${mid}`));
+    let complete = true;
+    for (const mid of todo) {
+      let m = known.get(`m:${mid}`);
+      if (!m) {
+        if (!b.ok) { complete = false; break; }
+        m = await readMatch(reg, mid, b);
+        if (!m) continue;
+        if (RANKED_Q.has(m.q)) await cachePut(`m:${mid}`, m, TTL.match);
+      }
+      games.set(mid, { id: mid, at: m.at, q: m.q, c: m.parts.find((x) => x.p === acc.puuid)?.c || "" });
+    }
+    const list = [...games.values()].sort((x, y) => y.at - x.at);
+    // Pas tout lu : la liste est gardée (rien à relire), mais redemandée au prochain appel.
+    const at = complete ? Date.now() : old.at;
+    await cachePut(key, { at, games: list }, ttl);
+    return { games: list, at, fresh: complete };
+  } catch (e) {
+    if (!(e instanceof RetryLater)) throw e;
+    // Quota Riot atteint : ce qui a été lu est gardé, le reste sera lu au prochain appel.
+    const list = [...games.values()].sort((x, y) => y.at - x.at);
+    if (list.length > old.games.length) await cachePut(key, { at: old.at, games: list }, ttl);
+    return { ...old, games: list };
   }
 }
