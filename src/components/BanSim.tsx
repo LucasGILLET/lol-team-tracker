@@ -1,7 +1,8 @@
 /**
- * Espace coach › Pools et bans : « Et s'ils bannissent… ». On pose jusqu'à 5 bans adverses (à la main ou en un clic :
- * bans habituels contre nous, bans d'un adversaire planifié, bans de la méta pro) et on voit, à chaque poste,
- * ce qui reste en S/A (blind sûr) et en B, les postes qui deviennent fragiles et les cibles de ban probables.
+ * Espace coach › Pools et bans : simulateur de bans. On pose les 5 bans adverses (à la main ou en un clic : bans habituels
+ * contre nous, bans d'un adversaire planifié, bans de la méta pro), plus autant de champions qu'on veut en fearless
+ * (déjà joués dans la série), et on voit à chaque poste ce qui reste en S, A, B et C.
+ * Au clic, un champion est banni ou mis en avant (l'inverse : le pick qu'on veut garder), selon le mode choisi.
  * Chaque poste ouvre l'éditeur du pool du joueur (même tier list que sur son profil).
  */
 import "../styles/pools.css";
@@ -48,11 +49,23 @@ export function BanSim() {
   const cur = bans ?? [];
   const curPreset = bans ? preset : null;
   const isBanned = (c: string) => cur.some((b) => metaKey(b) === metaKey(c));
+  // Pas de limite : au-delà des 5 bans, ce sont les champions déjà joués (fearless).
+  // Mises à jour à partir de la liste la plus récente (plusieurs clics rapides s'additionnent).
+  const same = (a: string, b: string) => metaKey(a) === metaKey(b);
   const toggle = (c: string) => {
     setPreset(null);
-    if (isBanned(c)) setBans(cur.filter((b) => metaKey(b) !== metaKey(c)));
-    else if (cur.length < MAX_BANS) setBans([...cur, c]);
+    setBans((l) => { const x = l ?? []; return x.some((b) => same(b, c)) ? x.filter((b) => !same(b, c)) : [...x, c]; });
+    setPicks((l) => l.filter((x) => !same(x, c)));
   };
+  // Champions mis en avant (l'inverse d'un ban) et ce que fait un clic sur un champion.
+  const [picks, setPicks] = useState<string[]>([]);
+  const [mode, setMode] = useState<"ban" | "pick">("ban");
+  const isPicked = (c: string) => picks.some((x) => same(x, c));
+  const togglePick = (c: string) => {
+    if (isBanned(c)) { setPreset(null); setBans((l) => (l ?? []).filter((b) => !same(b, c))); }
+    setPicks((l) => (l.some((x) => same(x, c)) ? l.filter((x) => !same(x, c)) : [...l, c]));
+  };
+  const onChamp = (c: string) => (mode === "ban" ? toggle(c) : togglePick(c));
   const [add, setAdd] = useState("");
   const [edit, setEdit] = useState<string | null>(null);
 
@@ -75,10 +88,14 @@ export function BanSim() {
                   <button key={i} type="button" className="bs-sl on" title={`${c} (cliquer pour le retirer)`} aria-label={`Retirer le ban ${c}`} onClick={() => toggle(c)}><Badge c={c} /></button>
                 ) : <span key={i} className="bs-sl" aria-hidden="true" />;
               })}
+              {cur.length > MAX_BANS && <b className="bs-fl">Fearless</b>}
+              {cur.slice(MAX_BANS).map((c) => (
+                <button key={c} type="button" className="bs-sl on" title={`${c} (cliquer pour le retirer)`} aria-label={`Retirer ${c}`} onClick={() => toggle(c)}><Badge c={c} /></button>
+              ))}
             </div>
             <form className="bs-add" onSubmit={(e) => { e.preventDefault(); const c = canonChamp(add.trim()); if (c && !isBanned(c)) toggle(c); setAdd(""); }}>
               <ChampInput value={add} onChange={setAdd} placeholder="Bannir un champion" />
-              <button type="submit" disabled={!add.trim() || cur.length >= MAX_BANS}>Bannir</button>
+              <button type="submit" disabled={!add.trim()}>Bannir</button>
             </form>
           </div>
           <div className="bs-quick" role="group" aria-label="Bans en un clic">
@@ -86,13 +103,18 @@ export function BanSim() {
               <button key={p.k} type="button" className={curPreset === p.k ? "on" : ""} disabled={!p.bans.length} title={p.why}
                 onClick={() => { setPreset(p.k); setBans(p.bans); }}>{p.l}</button>
             ))}
-            <button type="button" disabled={!cur.length} onClick={() => { setPreset(null); setBans([]); }}>Vider</button>
+            <button type="button" disabled={!cur.length && !picks.length} onClick={() => { setPreset(null); setBans([]); setPicks([]); }}>Vider</button>
+            <span className="bs-mode" role="radiogroup" aria-label="Au clic sur un champion">
+              <small>Au clic</small>
+              <button type="button" role="radio" aria-checked={mode === "ban"} className={mode === "ban" ? "on" : ""} onClick={() => setMode("ban")}>Bannir</button>
+              <button type="button" role="radio" aria-checked={mode === "pick"} className={mode === "pick" ? "on pk" : ""} onClick={() => setMode("pick")}>Mettre en avant</button>
+            </span>
           </div>
           <div className="bs-roles">
-            {left.map((r) => <RoleCard key={r.pid} r={r} isBanned={isBanned} onBan={toggle} onEdit={() => setEdit(r.pid)} />)}
+            {left.map((r) => <RoleCard key={r.pid} r={r} mode={mode} isBanned={isBanned} isPicked={isPicked} onChamp={onChamp} onEdit={() => setEdit(r.pid)} />)}
           </div>
           <div className="bs-legend">
-            <span>S : signature · A : confort · B : jouable. S et A comptent comme sûrs en blind ; C et « à éviter » ne comptent pas en draft.</span>
+            <span>S : signature · A : confort · B : jouable · C : apprentissage. La jauge compte les S et A encore disponibles.</span>
           </div>
         </section>
       </div>
@@ -106,19 +128,22 @@ export function BanSim() {
   );
 }
 
-function RoleCard({ r, isBanned, onBan, onEdit }: { r: RoleLeft; isBanned: (c: string) => boolean; onBan: (c: string) => void; onEdit: () => void }) {
+function RoleCard({ r, mode, isBanned, isPicked, onChamp, onEdit }: {
+  r: RoleLeft; mode: "ban" | "pick"; isBanned: (c: string) => boolean; isPicked: (c: string) => boolean; onChamp: (c: string) => void; onEdit: () => void;
+}) {
   const ch = (e: PoolEntry) => {
-    const out = isBanned(e.champ);
-    const label = `${e.champ} (${e.tier})${out ? " : banni, cliquer pour le rendre" : " : cliquer pour le bannir"}`;
+    const out = isBanned(e.champ), pk = isPicked(e.champ);
+    const act = mode === "ban" ? (out ? "cliquer pour le rendre" : "cliquer pour le bannir") : (pk ? "cliquer pour ne plus le mettre en avant" : "cliquer pour le mettre en avant");
+    const label = `${e.champ} (${e.tier})${out ? ", banni" : pk ? ", mis en avant" : ""} : ${act}`;
     return (
-      <button key={e.champ} type="button" className={"bs-ch" + (out ? " out" : "")} title={label} aria-label={label} aria-pressed={out} onClick={() => onBan(e.champ)}>
+      <button key={e.champ} type="button" className={"bs-ch" + (out ? " out" : "") + (pk ? " pk" : "")} title={label} aria-label={label} aria-pressed={mode === "ban" ? out : pk} onClick={() => onChamp(e.champ)}>
         <Badge c={e.champ} />
         <span>{e.champ}</span>
       </button>
     );
   };
-  // Une section par niveau ; les cartes partagent les mêmes lignes (subgrid), donc S, A et B sont alignés d'un poste à l'autre.
-  const grp = (t: "S" | "A" | "B", list: PoolEntry[]) => (
+  // Une section par niveau ; les cartes partagent les mêmes lignes (subgrid), donc S, A, B et C sont alignés d'un poste à l'autre.
+  const grp = (t: "S" | "A" | "B" | "C", list: PoolEntry[]) => (
     <div className="bs-grp"><small>{t}</small>
       <div className="bs-cg">{list.length ? list.map(ch) : <span className="mut small">—</span>}</div>
     </div>
@@ -136,6 +161,7 @@ function RoleCard({ r, isBanned, onBan, onEdit }: { r: RoleLeft; isBanned: (c: s
       {grp("S", r.safe.filter((e) => e.tier === "S"))}
       {grp("A", r.safe.filter((e) => e.tier === "A"))}
       {grp("B", r.b)}
+      {grp("C", r.c)}
       <button type="button" className="bs-edit" onClick={onEdit}>Modifier le pool</button>
     </div>
   );

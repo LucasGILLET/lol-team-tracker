@@ -139,7 +139,7 @@ body:has(.pt-ghost) { cursor: grabbing; }
 .bs h2 small, .bs h3 small { font-weight: 400; font-size: 12.5px; color: var(--mut); }
 .bs-bans { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-bottom: 10px; }
 .bs-bans h2 { margin: 0; flex: 1 1 100%; }
-.bs-slots { display: flex; align-items: center; gap: 6px; }
+.bs-slots { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .bs-slots > b { font-size: 12px; color: var(--red); margin-right: 4px; }
 .bs-sl { position: relative; width: 44px; height: 44px; padding: 0; border-radius: 5px; border: 1px dashed var(--bd-hi); background: var(--deep); overflow: hidden; display: block; }
 .bs-sl.on { border-style: solid; border-color: var(--ko); }
@@ -152,8 +152,8 @@ body:has(.pt-ghost) { cursor: grabbing; }
 .bs-quick button.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 18%, var(--pn2)); }
 
 .bs-roles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 10px; row-gap: 0; }
-/* Chaque carte occupe les 6 mêmes lignes (en-tête, jauge, S, A, B, bouton) : les sections sont alignées d'un poste à l'autre. */
-.bs-rc { background: var(--pn2); border: 1px solid var(--bd); border-radius: 6px; padding: 10px; display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 5px; min-width: 0; }
+/* Chaque carte occupe les 7 mêmes lignes (en-tête, jauge, S, A, B, C, bouton) : les sections sont alignées d'un poste à l'autre. */
+.bs-rc { background: var(--pn2); border: 1px solid var(--bd); border-radius: 6px; padding: 10px; display: grid; grid-row: span 7; grid-template-rows: subgrid; row-gap: 5px; min-width: 0; }
 .bs-rc.warn { border-color: var(--may); }
 .bs-rc.danger { border-color: var(--ko); }
 .bs-rh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -173,6 +173,13 @@ body:has(.pt-ghost) { cursor: grabbing; }
 .bs-ch.out .ic, .bs-ch.out .bg { filter: grayscale(1) brightness(.45); border-color: transparent; }
 .bs-ch.out::after { top: 19px; width: 48px; }
 .bs-ch:hover > span { color: var(--fg); }
+/* Mis en avant : l'inverse d'un ban */
+.bs-ch.pk .ic, .bs-ch.pk .bg { border-color: var(--gold); }
+.bs-ch.pk > span { color: var(--gold); font-weight: 700; }
+.bs-fl { font-size: 12px; color: var(--mut); margin: 0 2px 0 8px; }
+.bs-mode { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.bs-mode small { font-size: 12px; color: var(--mut); margin-right: 2px; }
+.bs-quick .bs-mode button.on.pk { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 18%, var(--pn2)); }
 .bs-edit { margin-top: auto; padding: 5px 8px; font-size: 12.5px; }
 .bs-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 12px; color: var(--mut); margin-top: 10px; align-items: center; }
 .bs-legend span { display: inline-flex; align-items: center; gap: 5px; }

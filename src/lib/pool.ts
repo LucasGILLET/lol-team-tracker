@@ -104,8 +104,8 @@ export function shiftIn(pool: PoolEntry[], champ: string, d: -1 | 1): PoolEntry[
 export interface PoolPlayer { id: string; name: string; role: string; pool?: unknown }
 export interface RoleLeft {
   pid: string; name: string; role: string;
-  /** Champions sûrs (S puis A) et jouables (B), bannis ou non. */
-  safe: PoolEntry[]; b: PoolEntry[];
+  /** Champions sûrs (S puis A), jouables (B) et en apprentissage (C), bannis ou non. */
+  safe: PoolEntry[]; b: PoolEntry[]; c: PoolEntry[];
   /** Ce qui reste une fois les bans posés. */
   safeLeft: PoolEntry[]; bLeft: PoolEntry[];
   /** ok : au moins 3 sûrs restants ; warn : 2 ; danger : 1 ou aucun. */
@@ -120,9 +120,10 @@ export function afterBans(players: PoolPlayer[], bans: string[]): RoleLeft[] {
     const pool = poolOf(p);
     const safe = [...pool.filter((e) => e.tier === "S"), ...pool.filter((e) => e.tier === "A")];
     const b = pool.filter((e) => e.tier === "B");
+    const c = pool.filter((e) => e.tier === "C");
     const safeLeft = safe.filter(free), bLeft = b.filter(free);
     const status = safeLeft.length <= 1 ? "danger" : safeLeft.length === 2 ? "warn" : "ok";
-    return { pid: p.id, name: p.name, role: p.role, safe, b, safeLeft, bLeft, status };
+    return { pid: p.id, name: p.name, role: p.role, safe, b, c, safeLeft, bLeft, status };
   });
 }
 
