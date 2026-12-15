@@ -152,8 +152,8 @@ body:has(.pt-ghost) { cursor: grabbing; }
 .bs-quick button.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 18%, var(--pn2)); }
 
 .bs-roles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 10px; row-gap: 0; }
-/* Chaque carte occupe les 7 mêmes lignes (en-tête, jauge, compte, S, A, B, bouton) : les sections sont alignées d'un poste à l'autre. */
-.bs-rc { background: var(--pn2); border: 1px solid var(--bd); border-radius: 6px; padding: 10px; display: grid; grid-row: span 7; grid-template-rows: subgrid; row-gap: 5px; min-width: 0; }
+/* Chaque carte occupe les 6 mêmes lignes (en-tête, jauge, S, A, B, bouton) : les sections sont alignées d'un poste à l'autre. */
+.bs-rc { background: var(--pn2); border: 1px solid var(--bd); border-radius: 6px; padding: 10px; display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 5px; min-width: 0; }
 .bs-rc.warn { border-color: var(--may); }
 .bs-rc.danger { border-color: var(--ko); }
 .bs-rh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -164,8 +164,6 @@ body:has(.pt-ghost) { cursor: grabbing; }
 .bs-meter i.f { background: var(--ok); }
 .bs-rc.warn .bs-meter i.f { background: var(--may); }
 .bs-rc.danger .bs-meter i.f { background: var(--ko); }
-.bs-rst { display: flex; gap: 10px; font-size: 12px; color: var(--mut); }
-.bs-rst b { color: var(--fg); }
 .bs-grp { border-top: 1px solid var(--bd-hi); padding-top: 4px; }
 .bs-grp small { display: block; font-size: 12px; font-weight: 800; color: var(--fg); margin-bottom: 3px; }
 .bs-cg { display: flex; flex-wrap: wrap; gap: 4px; }

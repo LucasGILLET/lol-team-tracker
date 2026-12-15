@@ -133,7 +133,6 @@ function RoleCard({ r, isBanned, onBan, onEdit }: { r: RoleLeft; isBanned: (c: s
       <div className="bs-meter" aria-label={`${r.safeLeft.length} champions sûrs restants`}>
         {Array.from({ length: 5 }, (_, i) => <i key={i} className={i < r.safeLeft.length ? "f" : ""} />)}
       </div>
-      <div className="bs-rst"><span><b>{r.safeLeft.length}</b> sûr{r.safeLeft.length > 1 ? "s" : ""} (S/A)</span><span><b>{r.bLeft.length}</b> en B</span></div>
       {grp("S", r.safe.filter((e) => e.tier === "S"))}
       {grp("A", r.safe.filter((e) => e.tier === "A"))}
       {grp("B", r.b)}
