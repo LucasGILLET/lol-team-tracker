@@ -105,6 +105,8 @@ function Recent() {
         const t = s.kind === "tournoi";
         const last = s.games[s.games.length - 1];
         const mvp = name(s.mvp);
+        // Comme dans la liste des scrims : le MVP est entouré en doré sur sa vignette, son nom n'apparaît que sans vignette.
+        const mvpShown = !!mvp && !!last?.picks.some((p) => p.champ && p.pid === s.mvp);
         return (
           <button key={s.id} className={`lr-r ${r.win ? "w" : r.draw ? "" : "l"}`} title="Voir le détail" onClick={() => { nav(t ? "tournois" : "scrims", s.id); window.scrollTo(0, 0); }}>
             <span className="lr-d">{fd(s.date)}</span>
@@ -112,8 +114,8 @@ function Recent() {
             <b className="lr-o">{s.opp}</b>
             <span className="lr-sc">{r.w}–{r.l}</span>
             <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "V" : "D"}</i>)}</span>
-            <span className="lr-ch">{last?.picks.map((p, i) => (p.champ ? <Badge key={i} c={p.champ} /> : null))}</span>
-            {mvp ? <span className="lr-mvp">★ {mvp}</span> : null}
+            <span className="lr-ch">{last?.picks.map((p, i) => (p.champ ? <span key={i} className={p.pid === s.mvp ? "lr-mv" : undefined} title={p.pid === s.mvp ? `MVP du coach : ${mvp}` : undefined}><Badge c={p.champ} /></span> : null))}</span>
+            {mvp && !mvpShown ? <span className="lr-mvp" title="MVP du coach">{mvp}</span> : null}
             <span className="lr-go" aria-hidden="true">›</span>
           </button>
         );

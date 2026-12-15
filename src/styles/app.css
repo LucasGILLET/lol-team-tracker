@@ -621,6 +621,8 @@ button.mog.mog-0 { border-radius: 4px; padding: 5px 13px; font-size: 13px; font-
 .lr-r .gp { display: flex; gap: 3px; }
 .lr-ch { display: flex; gap: 3px; margin-left: auto; }
 .lr-ch .ic, .lr-ch .bg { width: 24px; height: 24px; border-radius: 50%; }
+.lr-ch > span { display: block; border-radius: 50%; }
+.lr-ch > .lr-mv { box-shadow: 0 0 0 2px var(--gold); }
 .lr-mvp { font-size: 12px; font-weight: 700; color: var(--may); white-space: nowrap; }
 .lr-go { color: var(--mut); font-size: 18px; line-height: 1; }
 @media (max-width: 640px) {
