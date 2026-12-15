@@ -10,7 +10,7 @@ import { useApp } from "../lib/ctx";
 import { canonChamp } from "../lib/dd";
 import { fd } from "../lib/format";
 import { metaKey, ROLE_LIST } from "../lib/prep";
-import { afterBans, banPlan, banTargets, habitualBans, metaBans, mostBannedSafe, oppBans, type RoleLeft } from "../lib/pool";
+import { afterBans, habitualBans, metaBans, oppBans, type RoleLeft } from "../lib/pool";
 import type { PoolEntry } from "../lib/types";
 import { Badge } from "./Champ";
 import { ChampInput } from "./ChampInput";
@@ -21,7 +21,7 @@ import { PoolCard, useProMeta } from "./Pool";
 const MAX_BANS = 5;
 
 export function BanSim() {
-  const { S, roster, nav } = useApp();
+  const { S, roster } = useApp();
   const pro = useProMeta();
   // Nos titulaires, dans l'ordre des postes.
   const players = useMemo(() => roster.filter((p) => ROLE_LIST.includes(p.role))
@@ -44,9 +44,9 @@ export function BanSim() {
   ];
   const [preset, setPreset] = useState<string | null>(null);
   const [bans, setBans] = useState<string[] | null>(null);
-  // Au départ : les bans habituels contre nous, s'il y en a.
-  const cur = bans ?? (presets[0].bans.length ? presets[0].bans : []);
-  const curPreset = bans ? preset : presets[0].bans.length ? "habit" : null;
+  // Au départ : aucun ban ; les boutons en un clic les posent.
+  const cur = bans ?? [];
+  const curPreset = bans ? preset : null;
   const isBanned = (c: string) => cur.some((b) => metaKey(b) === metaKey(c));
   const toggle = (c: string) => {
     setPreset(null);
@@ -57,9 +57,6 @@ export function BanSim() {
   const [edit, setEdit] = useState<string | null>(null);
 
   const left = useMemo(() => afterBans(players, cur), [players, cur]);
-  const targets = useMemo(() => banTargets(players), [players]);
-  const plan = useMemo(() => banPlan(left), [left]);
-  const most = useMemo(() => mostBannedSafe(players, hab), [players, hab]);
   const editP = players.find((p) => p.id === edit) || S.players.find((p) => p.id === edit);
 
   if (!players.length) return <section className="card"><p className="mut">Aucun joueur actif avec un poste : renseigne l’équipe pour simuler des bans.</p></section>;
@@ -95,44 +92,11 @@ export function BanSim() {
             {left.map((r) => <RoleCard key={r.pid} r={r} isBanned={isBanned} onBan={toggle} onEdit={() => setEdit(r.pid)} />)}
           </div>
           <div className="bs-legend">
-            <span><i className="bs-k safe" /> S/A : sûr en blind (contour vert)</span>
+            <span>S/A : sûr en blind</span>
             <span><b className="bs-star">★</b> S, signature : attire les bans</span>
-            <span><i className="bs-k" /> B : jouable, à confirmer</span>
+            <span>B : jouable, à confirmer</span>
             <span>Les rangées C et « à éviter » ne comptent pas en draft.</span>
           </div>
-        </section>
-      </div>
-      <div className="bs-side">
-        <section className="pp-card bs-risk">
-          <h3>Cibles de ban probables <small>· combien de bans pour vider un poste</small></h3>
-          <ul>
-            {targets.map((t) => (
-              <li key={t.pid}>
-                <span className={"bs-n" + (t.n <= 2 ? " ko" : "")}>{t.n}</span>
-                <span><b>{t.name}</b> ({t.role}) : {t.n ? <>{t.n} ban{t.n > 1 ? "s" : ""} suffi{t.n > 1 ? "sent" : "t"} pour lui retirer tout champion sûr</> : "aucun champion en S ou A"}</span>
-                <span className="bs-ics">{t.safe.slice(0, 5).map((c) => <span key={c} title={c}><Badge c={c} /></span>)}</span>
-              </li>
-            ))}
-          </ul>
-          {most ? (
-            <p className="mut small">Les adversaires bannissent déjà <b>{most.c}</b> dans {most.n} game{most.n > 1 ? "s" : ""} sur {most.games} : c’est un champion sûr de {most.player.name}.
-              {targets[0] && targets[0].n <= 2 ? ` Piste : faire monter un champion de B en A pour ${targets[0].name} après quelques scrims.` : ""}</p>
-          ) : targets[0] && targets[0].n <= 2 ? (
-            <p className="mut small">Piste : faire monter un champion de B en A pour {targets[0].name} après quelques scrims.</p>
-          ) : null}
-        </section>
-        <section className="pp-card">
-          <h3>Ce que ça donne <small>· avec {cur.length ? `ces ${cur.length} ban${cur.length > 1 ? "s" : ""}` : "aucun ban"}</small></h3>
-          <ul className="bs-plan">
-            {plan.length ? plan.map((x) => <li key={x.text} className={x.level}>{x.text}</li>) : <li className="mut">Remplis les pools (S, A, B) pour voir ce qui reste après les bans.</li>}
-          </ul>
-        </section>
-        <section className="pp-card">
-          <h3>Nos bans à nous <small>· leurs champions face à nos trous</small></h3>
-          <p className="mut small">« Préparer un adversaire » lit l’op.gg de l’équipe en face : ses picks prioritaires, les bans conseillés et les champions disputés avec notre pool sûr.</p>
-          <button type="button" onClick={() => { nav("coach", opps[0] ? opps[0].p.id : "preparer"); window.scrollTo(0, 0); }}>
-            {opps[0] ? `Préparer ${opps[0].p.opp}` : "Préparer un adversaire"}
-          </button>
         </section>
       </div>
       {editP && (
