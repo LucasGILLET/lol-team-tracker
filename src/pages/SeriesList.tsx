@@ -67,6 +67,8 @@ function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boo
   const r = res(s);
   const last = s.games[s.games.length - 1];
   const mvp = s.mvp && !s.mvp.startsWith("e:") ? S.players.find((p) => p.id === s.mvp)?.name : "";
+  // Le MVP est entouré en doré sur sa vignette de champion ; son nom n'apparaît que s'il n'a pas de vignette.
+  const mvpShown = !!mvp && !!last?.picks.some((p) => p.champ && p.pid === s.mvp);
   const [seen, setSeen] = useState(open);
   const ref = useRef<HTMLDetailsElement>(null);
   // Arrivée depuis l'historique d'un joueur : on fait défiler jusqu'à la série ciblée.
@@ -90,12 +92,9 @@ function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boo
         <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "V" : "D"}</i>)}</span>
         <span className="sc-sp" />
         {last?.picks.some((p) => p.champ) && (
-          <span className="sc-ch" title="Nos champions sur la dernière game">{last.picks.map((p, i) => (p.champ ? <Badge key={i} c={p.champ} /> : null))}</span>
+          <span className="sc-ch" title="Nos champions sur la dernière game">{last.picks.map((p, i) => (p.champ ? <span key={i} className={p.pid === s.mvp ? "sc-mv" : undefined} title={p.pid === s.mvp ? `MVP du coach : ${mvp}` : undefined}><Badge c={p.champ} /></span> : null))}</span>
         )}
-        {mvp && <span className="sc-mvp" title="MVP du coach">★ {mvp}</span>}
-        {s.goal && <span className={`sc-goal g-${s.goalOk || "todo"}`} title={`Objectif : ${s.goal}${s.goalOk ? ` (${GOAL_OK.find((x) => x.k === s.goalOk)!.l.toLowerCase()})` : " (bilan à faire)"}`}>
-          {s.goalOk === "yes" ? "✓" : s.goalOk === "partial" ? "≈" : s.goalOk === "no" ? "✗" : "○"}
-        </span>}
+        {mvp && !mvpShown && <span className="sc-mvp" title="MVP du coach">{mvp}</span>}
         {can("coach") && <button onClick={(e) => { e.preventDefault(); openDr(tournoi ? "tournoi" : "scrim", s.id); }}>Modifier</button>}
         <span className="sc-chev" aria-hidden="true">›</span>
       </summary>

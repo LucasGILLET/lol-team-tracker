@@ -240,7 +240,7 @@ export function PlayerStats({ pid }: { pid: string }) {
               <i className={`pp-st ${x.win ? "w" : ""}`} />
               <PpImg c={k.champ} w={56} h={56} />
               <div className="pp-name">
-                <b>{x.s.opp} <span className={`rs ${x.win ? "fw" : "fl"}`}>{x.win ? "VICTOIRE" : "DÉFAITE"}</span></b>
+                <b><span className="pp-opp">{x.s.opp}</span><span className={`rs ${x.win ? "fw" : "fl"}`}>{x.win ? "VICTOIRE" : "DÉFAITE"}</span></b>
                 <span>{k.champ ? k.champ + " · " : ""}G{x.gi + 1} · {fd(x.s.date)}{x.g.dur ? " · " + fT(x.g.dur) : ""}{patch ? " · Patch " + patch : ""}</span>
               </div>
               <div className="pp-kda"><b><em>{k.k}</em> / <em className="d">{k.d}</em> / <em>{k.a}</em></b><span>KDA {((k.k + k.a) / Math.max(1, k.d)).toFixed(2)}</span></div>

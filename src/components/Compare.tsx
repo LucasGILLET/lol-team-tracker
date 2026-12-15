@@ -53,15 +53,12 @@ export function CompareCard() {
               });
               const ok = val.filter((v): v is number => v != null);
               const best = ok.length > 1 ? (m.low ? Math.min(...ok) : Math.max(...ok)) : null;
-              // Barre de fond : longueur relative au plus grand écart de la ligne (en valeur absolue).
-              const top = Math.max(0, ...ok.map((v) => Math.abs(v)));
               const good = (v: number) => (vs ? (m.low ? v < 0 : v > 0) : v === best);
               return (
                 <tr key={m.key}>
                   <th scope="row">{m.label}</th>
                   {val.map((v, i) => (
-                    <td key={roster[i].id} className={[v != null && v === best && "best", v != null && vs && (good(v) ? "pos" : v !== 0 && "neg")].filter(Boolean).join(" ") || undefined}
-                      style={v != null && top ? ({ "--w": (Math.abs(v) / top).toFixed(3) } as React.CSSProperties) : undefined}>
+                    <td key={roster[i].id} className={[v != null && v === best && "best", v != null && vs && (good(v) ? "pos" : v !== 0 && "neg")].filter(Boolean).join(" ") || undefined}>
                       {v == null ? <span className="mut">—</span> : fmtNum(v, m.dec, vs || m.signed) + (m.unit || "")}
                     </td>
                   ))}
@@ -72,7 +69,7 @@ export function CompareCard() {
         </table>
       </div>
       <p className="mut small" style={{ margin: "8px 0 0" }}>
-        {vs ? "Écart moyen entre le joueur et son vis-à-vis (positif : mieux que lui, sauf pour les morts)." : "La barre compare les joueurs sur chaque ligne ; en vert : le meilleur."} Chaque poste a son rôle : un support farme peu, c’est normal.
+        {vs ? "Écart moyen entre le joueur et son vis-à-vis (positif : mieux que lui, sauf pour les morts)." : "En vert : le meilleur de chaque ligne."} Chaque poste a son rôle : un support farme peu, c’est normal.
       </p>
     </div>
   );
