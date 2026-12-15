@@ -2,11 +2,11 @@
  * Espace coach › Pools et bans : simulateur de bans. On pose les 5 bans adverses (à la main ou en un clic : bans habituels
  * contre nous, bans d'un adversaire planifié, bans de la méta pro), plus autant de champions qu'on veut en fearless
  * (déjà joués dans la série), et on voit à chaque poste ce qui reste en S, A, B et C.
- * Au clic, un champion est banni ou mis en avant (l'inverse : le pick qu'on veut garder), selon le mode choisi.
+ * Un clic sur un champion le bannit ; un double-clic le met en avant (l'inverse : le pick qu'on veut garder).
  * Chaque poste ouvre l'éditeur du pool du joueur (même tier list que sur son profil).
  */
 import "../styles/pools.css";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../lib/ctx";
 import { canonChamp } from "../lib/dd";
 import { fd } from "../lib/format";
@@ -57,15 +57,13 @@ export function BanSim() {
     setBans((l) => { const x = l ?? []; return x.some((b) => same(b, c)) ? x.filter((b) => !same(b, c)) : [...x, c]; });
     setPicks((l) => l.filter((x) => !same(x, c)));
   };
-  // Champions mis en avant (l'inverse d'un ban) et ce que fait un clic sur un champion.
+  // Champions mis en avant (l'inverse d'un ban), au double-clic.
   const [picks, setPicks] = useState<string[]>([]);
-  const [mode, setMode] = useState<"ban" | "pick">("ban");
   const isPicked = (c: string) => picks.some((x) => same(x, c));
   const togglePick = (c: string) => {
     if (isBanned(c)) { setPreset(null); setBans((l) => (l ?? []).filter((b) => !same(b, c))); }
     setPicks((l) => (l.some((x) => same(x, c)) ? l.filter((x) => !same(x, c)) : [...l, c]));
   };
-  const onChamp = (c: string) => (mode === "ban" ? toggle(c) : togglePick(c));
   const [add, setAdd] = useState("");
   const [edit, setEdit] = useState<string | null>(null);
 
@@ -104,17 +102,12 @@ export function BanSim() {
                 onClick={() => { setPreset(p.k); setBans(p.bans); }}>{p.l}</button>
             ))}
             <button type="button" disabled={!cur.length && !picks.length} onClick={() => { setPreset(null); setBans([]); setPicks([]); }}>Vider</button>
-            <span className="bs-mode" role="radiogroup" aria-label="Au clic sur un champion">
-              <small>Au clic</small>
-              <button type="button" role="radio" aria-checked={mode === "ban"} className={mode === "ban" ? "on" : ""} onClick={() => setMode("ban")}>Bannir</button>
-              <button type="button" role="radio" aria-checked={mode === "pick"} className={mode === "pick" ? "on pk" : ""} onClick={() => setMode("pick")}>Mettre en avant</button>
-            </span>
           </div>
           <div className="bs-roles">
-            {left.map((r) => <RoleCard key={r.pid} r={r} mode={mode} isBanned={isBanned} isPicked={isPicked} onChamp={onChamp} onEdit={() => setEdit(r.pid)} />)}
+            {left.map((r) => <RoleCard key={r.pid} r={r} isBanned={isBanned} isPicked={isPicked} onBan={toggle} onPick={togglePick} onEdit={() => setEdit(r.pid)} />)}
           </div>
           <div className="bs-legend">
-            <span>S : signature · A : confort · B : jouable · C : apprentissage. La jauge compte les S et A encore disponibles.</span>
+            <span>S : signature · A : confort · B : jouable · C : apprentissage. La jauge compte les S et A encore disponibles. Clic : bannir · double-clic : mettre en avant.</span>
           </div>
         </section>
       </div>
@@ -128,15 +121,25 @@ export function BanSim() {
   );
 }
 
-function RoleCard({ r, mode, isBanned, isPicked, onChamp, onEdit }: {
-  r: RoleLeft; mode: "ban" | "pick"; isBanned: (c: string) => boolean; isPicked: (c: string) => boolean; onChamp: (c: string) => void; onEdit: () => void;
+function RoleCard({ r, isBanned, isPicked, onBan, onPick, onEdit }: {
+  r: RoleLeft; isBanned: (c: string) => boolean; isPicked: (c: string) => boolean; onBan: (c: string) => void; onPick: (c: string) => void; onEdit: () => void;
 }) {
+  // Le clic simple attend un instant : s'il devient un double-clic, on met en avant au lieu de bannir.
+  // Une attente par champion : un double-clic sur l'un n'annule pas le clic simple fait juste avant sur un autre.
+  const timers = useRef(new Map<string, number>());
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  const wait = (c: string, fn?: () => void) => {
+    window.clearTimeout(timers.current.get(c));
+    timers.current.delete(c);
+    if (fn) timers.current.set(c, window.setTimeout(() => { timers.current.delete(c); fn(); }, 230));
+  };
   const ch = (e: PoolEntry) => {
     const out = isBanned(e.champ), pk = isPicked(e.champ);
-    const act = mode === "ban" ? (out ? "cliquer pour le rendre" : "cliquer pour le bannir") : (pk ? "cliquer pour ne plus le mettre en avant" : "cliquer pour le mettre en avant");
-    const label = `${e.champ} (${e.tier})${out ? ", banni" : pk ? ", mis en avant" : ""} : ${act}`;
+    const label = `${e.champ} (${e.tier})${out ? ", banni" : pk ? ", mis en avant" : ""} : clic pour ${out ? "le rendre" : "le bannir"}, double-clic pour ${pk ? "ne plus le mettre en avant" : "le mettre en avant"}`;
     return (
-      <button key={e.champ} type="button" className={"bs-ch" + (out ? " out" : "") + (pk ? " pk" : "")} title={label} aria-label={label} aria-pressed={mode === "ban" ? out : pk} onClick={() => onChamp(e.champ)}>
+      <button key={e.champ} type="button" className={"bs-ch" + (out ? " out" : "") + (pk ? " pk" : "")} title={label} aria-label={label} aria-pressed={out}
+        onClick={(ev) => { if (ev.detail <= 1) wait(e.champ, () => onBan(e.champ)); }}
+        onDoubleClick={() => { wait(e.champ); onPick(e.champ); }}>
         <Badge c={e.champ} />
         <span>{e.champ}</span>
       </button>
