@@ -11,12 +11,11 @@ import { fd, isoD, plural } from "../lib/format";
 import { FORM_DEFAULT, formCfgOf, goalStats, moodOf, plannedTodos, rosterTodos, seriesTodos, TODO_DAYS, type Mood, type Todo } from "../lib/coach";
 import { api } from "../lib/api";
 import { ObjectivesBoard, ObjectivesMini } from "../components/CoachObjectives";
-import { NotesPage, TeamReviewCard } from "../components/Notes";
+import { TeamReviewCard } from "../components/Notes";
 import { Modal } from "../components/Modal";
 import { BanSim } from "../components/BanSim";
 import { loadProfiles, peekProfiles } from "../lib/soloq";
 import { mergeProfiles, rankLabel, rankValue, type Profile, type Rank } from "../lib/prep";
-import { NavIcon } from "../components/MobileNav";
 import { RoleIcon } from "../components/icons";
 import { Empty } from "../components/Empty";
 import { Sk } from "../components/Skeleton";
@@ -24,19 +23,17 @@ import { Prep } from "./Prep";
 import { PrepPlayers } from "./prep/Players";
 import type { FormCfg, Planned, Series } from "../lib/types";
 
-type View = "board" | "notes" | "goals" | "prep" | "pools" | "players";
-const viewOf = (sub?: string): View => (!sub ? "board" : sub === "objectifs" ? "goals" : sub === "pools" ? "pools" : sub === "notes" || sub.startsWith("notes:") ? "notes" : sub.startsWith("joueurs") ? "players" : "prep");
+type View = "board" | "goals" | "prep" | "pools" | "players";
+const viewOf = (sub?: string): View => (!sub ? "board" : sub === "objectifs" ? "goals" : sub === "pools" ? "pools" : sub.startsWith("joueurs") ? "players" : "prep");
 
 export function Coach({ sub }: { sub?: string }) {
-  const { S, roster, me, nav } = useApp();
+  const { S, roster, nav } = useApp();
   const view = viewOf(sub);
   const todos = useMemo(() => [...plannedTodos(S), ...seriesTodos(S)], [S]);
   const rt = useMemo(() => rosterTodos(S, roster), [S, roster]);
   const nTodo = todos.length + (rt.noAvail.length ? 1 : 0) + (rt.noRiot.length ? 1 : 0);
-  const first = me.name.split(/\s+/)[0];
   const tabs: [View, string, string | undefined, ReactNode?][] = [
     ["board", "Tableau de bord", undefined, nTodo ? <i className="co-n" aria-label={`${nTodo} à faire`}>{nTodo}</i> : null],
-    ["notes", "Notes", "notes"],
     ["goals", "Objectifs", "objectifs"],
     ["prep", "Préparer un adversaire", "preparer"],
     ["pools", "Pools et bans", "pools"],
@@ -44,14 +41,6 @@ export function Coach({ sub }: { sub?: string }) {
   ];
   return (
     <div className="coach">
-      <header className="co-hero">
-        <span className="co-crest" aria-hidden="true"><NavIcon tab="coach" /></span>
-        <div className="co-hi">
-          <span className="co-eye">Espace coach <em>{me.role === "admin" ? "Admin" : "Staff"}</em></span>
-          <h1>Bonjour {first}</h1>
-          <p>Prépare les prochains adversaires, suis tes joueurs et garde la main sur ce qui reste à faire après chaque scrim.</p>
-        </div>
-      </header>
       <nav className="pp-tabs co-tabs" role="tablist" aria-label="Espace coach">
         {tabs.map(([k, l, s, badge]) => (
           <button key={k} type="button" role="tab" aria-selected={view === k} className={view === k ? "on" : ""}
@@ -60,7 +49,6 @@ export function Coach({ sub }: { sub?: string }) {
       </nav>
       {view === "board" && <Board todos={todos} rt={rt} />}
       {view === "goals" && <ObjectivesBoard after={<GoalsCard />} />}
-      {view === "notes" && <NotesPage initial={sub?.split(":")[1]} />}
       {view === "prep" && <Prep sub={sub === "preparer" ? undefined : sub} />}
       {view === "pools" && <BanSim />}
       {view === "players" && <PrepPlayers initial={sub?.split(":")[1]} />}
@@ -75,7 +63,7 @@ function Board({ todos, rt }: { todos: Todo[]; rt: ReturnType<typeof rosterTodos
     <div className="co-grid">
       <div className="co-col">
         <NextCard />
-        <TeamReviewCard onOpen={(s) => { nav("coach", s); window.scrollTo(0, 0); }} />
+        <TeamReviewCard onOpen={(s) => { nav("notes", s.split(":")[1]); window.scrollTo(0, 0); }} />
         <TodoCard todos={todos} rt={rt} />
       </div>
       <div className="co-col">

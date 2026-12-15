@@ -1538,25 +1538,9 @@ td.best, td b { font-weight: 600; }
 .flow-tip .flow-tip-h { font-weight: 600; }
 :root[data-theme="clair"] .flow-tip, :root[data-theme="clair"] .wr-tip { box-shadow: 0 8px 24px rgba(20, 30, 50, .14); }
 
-/* ------------------------------------------------------------------ Espace coach : bandeau doré, propre au staff */
+/* ------------------------------------------------------------------ Espace coach : couleur propre au staff (onglets) */
 .coach { --co: var(--gold); }
-.co-hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 18px; padding: 22px 24px; margin: 0 0 6px; border-radius: 6px;
-  background: linear-gradient(120deg, color-mix(in srgb, var(--co) 16%, var(--pn)), var(--pn) 55%, color-mix(in srgb, var(--ac) 8%, var(--pn)));
-  border: 1px solid color-mix(in srgb, var(--co) 30%, var(--bd));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent), 0 6px 20px color-mix(in srgb, var(--shc) calc(18% * var(--sh-k, 1)), transparent); }
-.co-hero::after { content: ""; position: absolute; right: -60px; top: -80px; width: 260px; height: 260px; border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--co) 18%, transparent), transparent 70%); pointer-events: none; }
-.co-crest { flex: none; width: 64px; height: 64px; border-radius: 6px; display: grid; place-items: center; color: color-mix(in srgb, var(--co) 15%, #000);
-  background: linear-gradient(140deg, color-mix(in srgb, var(--co) 55%, #fff), var(--co) 55%, color-mix(in srgb, var(--co) 70%, #000));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent) inset, 0 8px 22px color-mix(in srgb, var(--co) 30%, transparent); }
-.co-crest .nav-ic { width: 32px; height: 32px; }
-.co-hi { position: relative; z-index: 1; min-width: 0; }
-.co-eye { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--co); }
-.co-eye em { font-style: normal; letter-spacing: .04em; text-transform: none; font-weight: 600; font-size: 11px; padding: 1px 8px; border-radius: 4px;
-  color: var(--fg); background: color-mix(in srgb, var(--co) 16%, transparent); border: 1px solid color-mix(in srgb, var(--co) 35%, transparent); }
-.co-hi h1 { margin: 2px 0 4px; font-size: 26px; line-height: 1.15; }
-.co-hi p { margin: 0; color: var(--mut); font-size: 13.5px; max-width: 620px; }
-.co-tabs { margin-top: 12px; }
+.co-tabs { margin-top: 0; }
 .co-tabs button.on { border-bottom-color: var(--co); }
 .co-n { font-style: normal; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 7px; border-radius: 4px;
   font-size: 11px; font-weight: 700; color: var(--on-may); background: var(--co); vertical-align: 1px; }
@@ -1774,11 +1758,6 @@ td.best, td b { font-weight: 600; }
   .co-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
-  .co-hero { padding: 16px; gap: 12px; }
-  .co-crest { width: 48px; height: 48px; border-radius: 6px; }
-  .co-crest .nav-ic { width: 24px; height: 24px; }
-  .co-hi h1 { font-size: 21px; }
-  .co-hi p { display: none; }
   .co-nx { grid-template-columns: 1fr; }
   .co-later li { grid-template-columns: minmax(0, 1fr) auto; }
   .co-later li > .mut, .co-later li > small { display: none; }
@@ -2009,9 +1988,6 @@ section.nt-ctx { margin-bottom: 14px; }
   .pp-av .pp-img, .pp-av .pp-pi { width: calc(var(--d-crest) + 12px) !important; height: calc(var(--d-crest) + 12px) !important; }
   .pp-ring, .pp-ring svg { width: var(--d-ring); height: var(--d-ring); }
   .pp-ring b { font-size: var(--d-ring-fs); }
-  .co-hero { padding: calc(var(--d-hero-y) - 2px) calc(var(--d-hero-x) - 2px); }
-  .co-crest { width: calc(var(--d-crest) * .76); height: calc(var(--d-crest) * .76); }
-  .co-hi h1 { font-size: calc(var(--d-hero-h1) - 8px); }
   .pz { padding: calc(var(--d-hero-y) - 4px) calc(var(--d-hero-x) - 4px) calc(var(--d-hero-y) - 8px); }
   .pz-top, .pz-hero { margin-bottom: var(--d-gap); }
 

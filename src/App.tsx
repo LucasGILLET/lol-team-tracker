@@ -194,8 +194,8 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
   }, [logoV]);
   // Écrans de connexion : pas d'illustration de fond (la classe est retirée quand on quitte l'app).
   useEffect(() => () => { document.body.classList.remove("tb-scrim", "tb-pl"); }, []);
-  // Le staff a ses notes dans l'espace coach.
-  useEffect(() => { if (tab === "notes" && can("coach")) nav("coach", sub ? "notes:" + sub : "notes"); }, [tab, sub, can, nav]);
+  // Les notes ont leur propre page pour tout le monde ; les anciens liens « coach/notes… » y mènent.
+  useEffect(() => { if (tab === "coach" && sub && (sub === "notes" || sub.startsWith("notes:"))) nav("notes", sub.split(":")[1]); }, [tab, sub, nav]);
   useEffect(() => {
     document.body.classList.toggle("dro", dr.open);
     if (!dr.open) return;
@@ -209,8 +209,8 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
   if (!S || !ctx) return <Loader label="Chargement des données" />;
 
   const TABS: [Tab, string][] = [["home", "Aperçu"], ["planning", "Planning"], ["scrims", "Scrims"], ["tournois", "Tournois"], ["stats", "Stats"]];
+  TABS.push(["notes", "Notes"]);
   if (can("coach")) TABS.push(["coach", "Coach"], ["import", "Importer"]);
-  else TABS.push(["notes", "Notes"]);
   if (can("admin")) TABS.push(["admin", "Admin"]);
   const cur: Tab = TABS.some(([k]) => k === tab) ? tab : "home";
 
@@ -219,7 +219,7 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
       <header className="top">
         <div className="brand"><TeamLogo className="" team={S.team} v={S.logo} /><span>{S.team}</span></div>
         <nav id="nav">
-          {TABS.slice(0, 6).map(([k, v]) => <a key={k} href={pathOf(k)} className={"nl" + (k === cur ? " on" : "")} aria-current={k === cur ? "page" : undefined} onClick={linkClick(() => { nav(k); window.scrollTo(0, 0); })}><NavIcon tab={k} />{v}</a>)}
+          {TABS.filter(([k]) => k !== "import" && k !== "admin").map(([k, v]) => <a key={k} href={pathOf(k)} className={"nl" + (k === cur ? " on" : "")} aria-current={k === cur ? "page" : undefined} onClick={linkClick(() => { nav(k); window.scrollTo(0, 0); })}><NavIcon tab={k} />{v}</a>)}
         </nav>
         {can("coach")
           ? <button className="pri" onClick={() => ctx.openDr()}>+ Saisir</button>
