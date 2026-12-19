@@ -1,4 +1,4 @@
-/** Préparation d'un scrim : lecture des liens multi op.gg, postes, méta, picks prioritaires, bans conseillés et champions disputés. */
+/** Préparation d'un scrim : lecture des liens multi op.gg, postes, méta et picks prioritaires. */
 import { bansOf } from "./draft";
 import type { TeamState } from "./types";
 
@@ -269,49 +269,3 @@ export const oneTrick = (p: Profile, role?: string) => {
   const R = atRole(p, role);
   return R.games >= 10 && R.champs[0] && R.champs[0].n / R.games >= 0.5 ? R.champs[0].c : null;
 };
-
-/** Bans conseillés : les picks prioritaires les plus forts de l'équipe adverse. */
-export function suggestBans(list: { name: string; prio: Priority[] }[], k = 5): { c: string; who: string; score: number; why: string; n: number; w: number; meta?: number }[] {
-  const all = list.flatMap((x) => x.prio.map((p) => ({ c: p.c, who: x.name, score: p.score, why: p.why, n: p.n, w: p.w, meta: p.meta })));
-  const best = new Map<string, (typeof all)[number]>();
-  for (const x of all) { const key = metaKey(x.c), cur = best.get(key); if (!cur || x.score > cur.score) best.set(key, x); }
-  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, k);
-}
-
-// ------------------------------------------------------------------ champions disputés
-export interface ContestSide { who: string; n: number; w: number; score: number; /** Vient de notre pool sûr, S ou A (pas de ses games). */ pool?: boolean }
-export interface Contested { c: string; us: ContestSide; them: ContestSide; meta: number; advice: string; score: number }
-
-/**
- * Champions que les deux équipes veulent : dans les picks prioritaires des deux côtés
- * (ou dans notre pool sûr : S et A). Classés par méta et par l'envie des deux équipes.
- */
-export function contested(
-  us: { name: string; prio: Priority[]; comfort?: string[] }[],
-  them: { name: string; prio: Priority[] }[],
-  meta?: MetaIndex, name: (c: string) => string = (c) => c, k = 6,
-): Contested[] {
-  const best = (list: { name: string; prio: Priority[]; comfort?: string[] }[]) => {
-    const m = new Map<string, ContestSide & { c: string }>();
-    for (const x of list) {
-      const all = [...x.prio.slice(0, 8).map((p) => ({ c: p.c, n: p.n, w: p.w, score: p.score, pool: false })),
-        ...(x.comfort || []).map((c) => ({ c, n: 0, w: 0, score: 0.5, pool: true }))];
-      for (const p of all) {
-        if (p.n === 1) continue; // une seule game ne fait pas un champion « voulu »
-        const key = metaKey(name(p.c)), cur = m.get(key);
-        if (!cur || p.score > cur.score) m.set(key, { c: p.c, who: x.name, n: p.n, w: p.w, score: p.score, pool: p.pool });
-      }
-    }
-    return m;
-  };
-  const a = best(us), b = best(them);
-  const out: Contested[] = [];
-  a.forEach((u, key) => {
-    const t = b.get(key);
-    if (!t) return;
-    const m = metaOf(meta, name(u.c))?.score || 0;
-    const advice = t.score > u.score * 1.4 ? "À bannir" : u.score > t.score * 1.4 ? "À prendre en premier" : "Premier pick ou ban";
-    out.push({ c: u.c, us: u, them: t, meta: m, advice, score: Math.min(u.score, t.score) + m });
-  });
-  return out.sort((x, y) => y.score - x.score).slice(0, k);
-}

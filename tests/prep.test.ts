@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignRoles, oneTrick, parsePlayers, priorities, rankLabel, rankValue, suggestBans, type Profile } from "../src/lib/prep";
+import { assignRoles, oneTrick, parsePlayers, priorities, rankLabel, rankValue, type Profile } from "../src/lib/prep";
 
 const prof = (o: Partial<Profile>): Profile => ({
   riotId: "A#1", found: true, ranks: [], games: 0, wins: 0, roles: {}, champs: [], mastery: [], form: [], lastAt: 0, ...o,
@@ -51,14 +51,9 @@ describe("picks et bans", () => {
     expect(pr.map((x) => x.c)).not.toContain("Lux");
     expect(oneTrick(p)).toBe("Ahri");
   });
-  it("garde le meilleur joueur par champion dans les bans", () => {
-    const b = suggestBans([{ name: "a", prio: priorities(p, (k) => names[k]) }, { name: "b", prio: [{ c: "Ahri", n: 1, w: 0, why: "", score: 0.1 }] }]);
-    expect(b.filter((x) => x.c === "Ahri")).toHaveLength(1);
-    expect(b[0].who).toBe("a");
-  });
 });
 
-import { buildMeta, contested } from "../src/lib/prep";
+import { buildMeta } from "../src/lib/prep";
 import { buildMeta as buildProMeta } from "../server/meta";
 import { sampleIds } from "../server/riot";
 
@@ -81,16 +76,6 @@ describe("méta", () => {
     const { index } = buildMeta(pro, S);
     expect(index.get("vi")).toMatchObject({ pro: 1, pick: 1, role: "Jungle" });
     expect(index.get("yunara")!.role).toBe("ADC");
-  });
-  it("trouve les champions disputés", () => {
-    const { index } = buildMeta(pro, { scrims: [], tournois: [] });
-    const c = contested(
-      [{ name: "Notre ADC", prio: [{ c: "Yunara", n: 20, w: 12, why: "", score: 1 }], comfort: ["Ahri"] }],
-      [{ name: "Leur ADC", prio: [{ c: "Yunara", n: 30, w: 20, why: "", score: 2 }, { c: "Ezreal", n: 5, w: 2, why: "", score: 0.5 }] },
-        { name: "Leur mid", prio: [{ c: "Ahri", n: 10, w: 5, why: "", score: 0.6 }] }],
-      index);
-    expect(c.map((x) => x.c)).toEqual(["Yunara", "Ahri"]);
-    expect(c[0]).toMatchObject({ advice: "À bannir", us: { who: "Notre ADC" }, them: { who: "Leur ADC" } });
   });
 });
 
