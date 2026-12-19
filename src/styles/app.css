@@ -584,13 +584,6 @@ button.mog.mog-0 { border-radius: 4px; padding: 5px 13px; font-size: 13px; font-
 
 /* Répartition dans l'équipe (or au fil de la game, tableau par phase) */
 .flow.ts .flow-h .small { flex: 1 1 100%; }
-.gs { position: relative; margin: 4px 0 2px; }
-.gs svg { width: 100%; height: auto; display: block; }
-.gs-eq { stroke: var(--mut); stroke-opacity: .6; stroke-dasharray: 4 4; }
-.gs-x { stroke: var(--fg); stroke-opacity: .5; }
-.gs-lg { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; margin: 0 -6px; border: 0; border-radius: 3px; background: transparent; color: var(--mut); font: inherit; cursor: pointer; }
-.gs-lg:hover, .gs-lg.on { color: var(--fg); background: var(--pn2); }
-.gs-lg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .ph-t { margin-top: 10px; font-variant-numeric: tabular-nums; }
 .ph-t th, .ph-t td { padding: 6px 8px; }
 .ph-t th.c { text-align: center; }
@@ -629,7 +622,8 @@ button.mog.mog-0 { border-radius: 4px; padding: 5px 13px; font-size: 13px; font-
 .lr-r .gp { display: flex; gap: 3px; }
 .lr-ch { display: flex; gap: 3px; margin-left: auto; }
 .lr-ch .ic, .lr-ch .bg { width: 24px; height: 24px; border-radius: 50%; }
-.lr-ch > span { display: block; border-radius: 50%; }
+.lr-ch > span { display: block; flex: none; width: 24px; height: 24px; border-radius: 50%; line-height: 0; }
+.lr-ch > span > * { width: 100% !important; height: 100% !important; }
 .lr-ch > .lr-mv { box-shadow: 0 0 0 2px var(--gold); }
 .lr-mvp { font-size: 12px; font-weight: 700; color: var(--may); white-space: nowrap; }
 .lr-go { color: var(--mut); font-size: 18px; line-height: 1; }
@@ -1632,8 +1626,10 @@ td.best, td b { font-weight: 600; }
 .co-goals small { font-size: 12px; }
 
 /* Joueurs à suivre */
-.co-pl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.co-pl button { width: 100%; display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 1.3fr) auto auto; gap: 12px; align-items: center; text-align: left; padding: 9px 4px;
+/* Les lignes partagent les colonnes de la liste (subgrid) : rang, forme et badge sont alignés d'un joueur à l'autre. */
+.co-pl { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 1.3fr) auto auto; column-gap: 12px; }
+.co-pl li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.co-pl button { grid-column: 1 / -1; width: 100%; display: grid; grid-template-columns: subgrid; gap: 12px; align-items: center; text-align: left; padding: 9px 4px;
   background: none; border: 0; border-top: 1px solid var(--bd); border-radius: 0; color: var(--fg); font-weight: 400; }
 .co-pl li:first-child button { border-top: 0; }
 .co-pl button:hover .co-who b { color: var(--co); }
@@ -1803,7 +1799,8 @@ td.best, td b { font-weight: 600; }
   .co-todo button { grid-template-columns: minmax(0, 1fr) 14px; }
   .co-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; }
   .co-go { grid-column: 2; grid-row: 1 / span 2; }
-  .co-pl button { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+  .co-pl { grid-template-columns: minmax(0, 1fr) auto; }
+  .co-pl button { row-gap: 6px; }
   .co-form { grid-column: 1; }
   .oj-grid { grid-template-columns: 1fr; }
   .oj-mini > li { grid-template-columns: 1fr; gap: 4px; }

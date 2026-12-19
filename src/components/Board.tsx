@@ -17,7 +17,7 @@ import { ContextNotes, useCtxCount } from "./Notes";
 import { GoldLeadChart } from "./GoldLead";
 import { goldLead } from "../lib/gold";
 import { PlayerGameDetail } from "./PlayerGame";
-import { GoldShareChart, PhaseTable, type PhaseRow } from "./Phases";
+import { PhaseTable, type PhaseRow } from "./Phases";
 import { colorOf, playerColors } from "../lib/colors";
 import { goldShareByPhase, kpByPhase } from "../lib/phases";
 
@@ -144,9 +144,6 @@ function TeamShare({ g }: { g: Game }) {
   return (
     <div className="flow ts">
       <div className="flow-h"><b>Répartition dans l’équipe</b><span className="mut small">Qui prend les ressources et qui participe aux kills, phase par phase</span></div>
-      {Object.keys(gold).length > 0 && (
-        <GoldShareChart g={g} names={info} />
-      )}
       <PhaseTable rows={rows} />
     </div>
   );
