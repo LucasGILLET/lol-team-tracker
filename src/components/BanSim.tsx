@@ -106,7 +106,7 @@ export function BanSim() {
 
   const addBan = () => { const c = canonChamp(add.trim()); if (c && !isBanned(c)) ban(c); setAdd(""); };
   const at = prep ? new Date(prep.at) : null;
-  const help = `${mode === "pool" ? "S : signature · A : confort · B : jouable · C : apprentissage. La jauge compte les S et A encore disponibles." : "Champions du plus joué au moins joué à leur poste (games · % de victoires, ★ : maîtrise). La jauge compte leurs 5 premiers encore disponibles."} Adversaire : sa jauge compte ses 5 premiers champions encore disponibles. Clic : bannir ou rendre · double-clic : mettre en avant. Survol d’un champion : son nom et ses chiffres.`;
+  const help = `${mode === "pool" ? "S : signature · A : confort · B : jouable · C : apprentissage. La jauge compte les S et A encore disponibles." : "Champions du plus joué au moins joué à leur poste (games · % de victoires, ★ : maîtrise). La jauge compte leurs 5 premiers encore disponibles."} Adversaire : nombre de games sur chaque champion à son poste ; sa jauge compte ses 5 premiers champions encore disponibles. Clic : bannir ou rendre · double-clic : mettre en avant. Survol d’un champion : son nom et ses chiffres.`;
   return (
     <div className="bs">
       <BanList list={bans} onRemove={unban} onClear={() => { setBans([]); setPicks([]); }} />
@@ -154,7 +154,7 @@ export function BanSim() {
           </h3>
           {prep ? (
             <div className="bs-roles solo">
-              {ROLE_LIST.map((r, i) => <SoloCard key={r} role={r} name={them[i] ? them[i]!.player?.name || them[i]!.name : "—"} s={them[i]} isBanned={isBanned} isPicked={isPicked} onBan={ban} onPick={togglePick} />)}
+              {ROLE_LIST.map((r, i) => <SoloCard key={r} role={r} name={them[i] ? them[i]!.player?.name || them[i]!.name : "—"} s={them[i]} games isBanned={isBanned} isPicked={isPicked} onBan={ban} onPick={togglePick} />)}
             </div>
           ) : <p className="mut">Aucune préparation sur cet appareil : lance-en une dans « Préparer un adversaire », ses joueurs apparaîtront ici.</p>}
         </div>
@@ -246,7 +246,8 @@ function RoleCard({ r, isBanned, isPicked, onBan, onPick, onEdit }: TileProps & 
 }
 
 /** Un joueur vu par son historique soloQ : rang, puis ses champions à son poste, du plus important au moins important. */
-function SoloCard({ role, name, s, loading, empty = "Pas de joueur à ce poste", isBanned, isPicked, onBan, onPick }: TileProps & { role: string; name: string; s?: PrepSide; loading?: boolean; empty?: string }) {
+/** `games` : sous chaque champion, seulement le nombre de games (pas le % de victoires). */
+function SoloCard({ role, name, s, loading, empty = "Pas de joueur à ce poste", games, isBanned, isPicked, onBan, onPick }: TileProps & { role: string; name: string; s?: PrepSide; loading?: boolean; empty?: string; games?: boolean }) {
   const p = s?.p;
   const list = (s?.prio || []).slice(0, 8).map((c) => ({ ...c, nm: champById(c.c) }));
   const freeTop = list.slice(0, 5).filter((c) => !isBanned(c.nm)).length;
@@ -266,7 +267,7 @@ function SoloCard({ role, name, s, loading, empty = "Pas de joueur à ce poste",
       )}
       <div className="bs-cg">
         {list.length ? list.map((c) => (
-          <ChTile key={c.c} c={c.nm} info={c.why} sub={c.n ? `${c.n} · ${Math.round((100 * c.w) / c.n)}%` : "★"}
+          <ChTile key={c.c} c={c.nm} info={c.why} sub={c.n ? (games ? String(c.n) : `${c.n} · ${Math.round((100 * c.w) / c.n)}%`) : "★"}
             out={isBanned(c.nm)} pk={isPicked(c.nm)} onBan={() => onBan(c.nm)} onPick={() => onPick(c.nm)} />
         )) : p?.found ? <span className="mut small">Aucune partie à ce poste</span> : null}
       </div>
