@@ -187,7 +187,7 @@ function Poster({ compact }: { compact?: boolean }) {
   const none = (lbl: string, sub: string, btn: JSX.Element | null) => (
     <div className="pz-c" style={style("var(--mut)")}><span>{lbl}</span><b>Aucun planifié</b><small>{sub}</small>{btn}</div>
   );
-  const go = (t: "tournois" | "scrims") => { nav(t); window.scrollTo(0, 0); };
+  const go = (t: "tournois" | "scrims", id?: string) => { nav(t, id); window.scrollTo(0, 0); };
   const cards = (
     <Carousel className="pz-hero" auto label="Événements">
       {nm ? evC("Prochain match", "var(--may)", nm, [nm.comp, nm.phase, "BO" + nm.fmt].filter(Boolean).join(" · "))
@@ -295,7 +295,7 @@ function Poster({ compact }: { compact?: boolean }) {
                     {p.time && <span className="pz-h">{p.time.replace(":", "h")}</span>}
                     <b>{p.opp}</b>
                     {rr ? (
-                      <button className={`pz-res ${rr.win ? "w" : rr.draw ? "" : "l"}`} title="Voir le résultat" onClick={() => go(p.kind === "tournoi" ? "tournois" : "scrims")}>{rr.w}–{rr.l}</button>
+                      <button className={`pz-res ${rr.win ? "w" : rr.draw ? "" : "l"}`} title="Voir le résultat" onClick={() => go(r!.kind === "tournoi" ? "tournois" : "scrims", r!.id)}>{rr.w}–{rr.l}</button>
                     ) : <span>BO{p.fmt}</span>}
                     {p.goal && <span className="pz-gl">🎯 {p.goal}</span>}
                     {p.opgg && <a className="pz-og" href={p.opgg} target="_blank" rel="noopener noreferrer" title="op.gg de l’équipe adverse">op.gg ↗</a>}
@@ -307,7 +307,7 @@ function Poster({ compact }: { compact?: boolean }) {
               {x.played.map((m) => {
                 const rr = res(m);
                 return (
-                  <button key={m.id} className={`pz-ev ${m.kind === "tournoi" ? "m" : "s"}`} title="Voir le résultat" onClick={() => go(m.kind === "tournoi" ? "tournois" : "scrims")}>
+                  <button key={m.id} className={`pz-ev ${m.kind === "tournoi" ? "m" : "s"}`} title="Voir le résultat" onClick={() => go(m.kind === "tournoi" ? "tournois" : "scrims", m.id)}>
                     <em>{m.kind === "tournoi" ? "MATCH" : "SCRIM"}</em><b>{m.opp}</b><span className={rr.win ? "W" : rr.draw ? "" : "L"}>{rr.w}–{rr.l}</span>
                   </button>
                 );

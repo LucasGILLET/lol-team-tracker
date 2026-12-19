@@ -158,7 +158,8 @@ function SeriesForm({ tournoi, editId, onDone }: { tournoi: boolean; editId: str
     try {
       await saveSeries(s);
       toast(tournoi ? "Match enregistré." : "Scrim enregistré.");
-      nav(tournoi ? "tournois" : "scrims");
+      // Nouvelle série : retour à la liste ; série modifiée : on reste où l'on est (sa page ou la liste).
+      if (!es) nav(tournoi ? "tournois" : "scrims");
       onDone();
     } catch { /* message déjà affiché */ } finally { setBusy(false); }
   };

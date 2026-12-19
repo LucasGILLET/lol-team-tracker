@@ -170,7 +170,11 @@ function Shell({ me, onLogout, offlineAt, initial }: { me: Me; onLogout: () => v
     const latest = (list: typeof S.scrims) => [...list].sort((x, c) => byDate(c, x))[0];
     let c = "";
     let sp = "";
-    if (tab === "scrims") { const L = latest(S.scrims); sp = L ? splashOf(S, L) : ""; }
+    // Page d'une série : son illustration ; liste : celle de la dernière série.
+    const sid = sub && sub.lastIndexOf(":") > 0 ? sub.slice(0, sub.lastIndexOf(":")) : sub;
+    const one = (tab === "scrims" || tab === "tournois") && sid ? [...S.scrims, ...S.tournois].find((x) => x.id === sid) : undefined;
+    if (one) sp = splashOf(S, one);
+    else if (tab === "scrims") { const L = latest(S.scrims); sp = L ? splashOf(S, L) : ""; }
     else if (tab === "tournois") { const L = latest(S.tournois); sp = L ? splashOf(S, L) : ""; }
     else if (onPl) c = plBest(S, sub!);
     else if (tab === "home") c = top[0] || "";

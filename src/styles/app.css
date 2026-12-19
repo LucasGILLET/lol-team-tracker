@@ -84,8 +84,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 
 /* Cartes : léger relief */
 .card, .pn, .pp-card, .tm, .sc2, .kpi > div, .pp-k, .cc { box-shadow: inset 0 1px 0 color-mix(in srgb,var(--ink) 3.5%,transparent), 0 6px 20px color-mix(in srgb,var(--shc) calc(18% * var(--sh-k,1)),transparent); }
-.sc2 > summary { border-radius: 6px; transition: background-color .15s; }
-.sc2 > summary:hover { background: color-mix(in srgb,var(--ink) 2.5%,transparent); }
+.sc2 > .sc-row { border-radius: 6px; transition: background-color .15s; }
+.sc2 > .sc-row:hover { background: color-mix(in srgb,var(--ink) 2.5%,transparent); }
 .cc { transition: border-color .15s, transform .15s; }
 .cc:hover { border-color: var(--bd-hi); transform: translateY(-1px); }
 .pp-row, .pp-crow { transition: background-color .15s; border-radius: 4px; }
@@ -260,7 +260,7 @@ td.mact { display: flex; gap: 6px; flex-wrap: wrap; }
   .top .brand { flex: 1; min-width: 0; }
   .top .brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #nav { order: 3; flex-basis: 100%; margin: 0 -6px; }
-  .sc2 > summary { flex-wrap: wrap; row-gap: 6px; gap: 6px 12px; }
+  .sc2 > .sc-row { flex-wrap: wrap; row-gap: 6px; gap: 6px 12px; }
   .who { display: none; }
   #root main { padding: 16px; }
 }
@@ -460,9 +460,6 @@ td.mact { display: flex; gap: 6px; flex-wrap: wrap; }
 /* Historique d'un joueur : une game cliquable mène à son tableau */
 .pp-g.clk { cursor: pointer; transition: background-color .15s, box-shadow .15s; }
 .pp-g.clk:hover, .pp-g.clk:focus-visible { background: color-mix(in srgb,var(--ac) 10%,transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--ac) 35%,transparent); outline: none; }
-/* Série ciblée depuis l'historique : brève mise en évidence */
-.sc2.focus { animation: focusPulse 1.6s ease-out 1; }
-@keyframes focusPulse { 0% { box-shadow: 0 0 0 2px var(--ac), 0 0 24px color-mix(in srgb,var(--ac) 50%,transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
 /* ==================================================================
    Saisie manuelle des éléments importés (formulaire de résultat)
@@ -1476,25 +1473,58 @@ td.best, td b { font-weight: 600; }
 
 /* ------------------------------------------------------------------ Scrims / Tournois : lignes et filtres */
 /* Lignes neutres ; la victoire / défaite se lit au trait à gauche et au score (plus de fond doré / violet). */
-.sc2.sw:not([open]), .sc2.sl:not([open]) { background: var(--pn); border-color: var(--bd); box-shadow: inset 3px 0 0 var(--ok), 0 6px 20px color-mix(in srgb,var(--shc) calc(18% * var(--sh-k,1)),transparent); }
-.sc2.sl:not([open]) { box-shadow: inset 3px 0 0 var(--ko), 0 6px 20px color-mix(in srgb,var(--shc) calc(18% * var(--sh-k,1)),transparent); }
-.sc2 > summary .gp { flex: 0 0 auto; }
-.sc2 > summary > .sc-sp { flex: 1; }
-.sc2 > summary .sc-ch { display: flex; gap: 4px; }
-.sc2 > summary .sc-ch > * { width: 28px; height: 28px; border-radius: 3px; }
-.sc2 > summary > .sc-mvp { color: var(--gold); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.sc2.sw, .sc2.sl { background: var(--pn); border-color: var(--bd); box-shadow: inset 3px 0 0 var(--ok), 0 6px 20px color-mix(in srgb,var(--shc) calc(18% * var(--sh-k,1)),transparent); }
+.sc2.sl { box-shadow: inset 3px 0 0 var(--ko), 0 6px 20px color-mix(in srgb,var(--shc) calc(18% * var(--sh-k,1)),transparent); }
+.sc2 > .sc-row .gp { flex: 0 0 auto; }
+.sc2 > .sc-row > .sc-sp { flex: 1; }
+.sc2 > .sc-row .sc-ch { display: flex; gap: 4px; }
+.sc2 > .sc-row .sc-ch > * { width: 28px; height: 28px; border-radius: 3px; }
+.sc2 > .sc-row > .sc-mvp { color: var(--gold); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 /* MVP du coach : sa vignette de champion est entourée en doré */
-.sc2 > summary .sc-ch > .sc-mv { box-shadow: 0 0 0 2px var(--gold); }
-.sc2 > summary .sc-ch > span { display: block; overflow: hidden; }
-.sc2 > summary .sc-ch > span > * { width: 100%; height: 100%; border-radius: inherit; }
+.sc2 > .sc-row .sc-ch > .sc-mv { box-shadow: 0 0 0 2px var(--gold); }
+.sc2 > .sc-row .sc-ch > span { display: block; overflow: hidden; }
+.sc2 > .sc-row .sc-ch > span > * { width: 100%; height: 100%; border-radius: inherit; }
 .sc-goal.g-yes { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
 .sc-goal.g-partial { color: var(--may); border-color: color-mix(in srgb, var(--may) 50%, transparent); }
 .sc-goal.g-no { color: var(--ko); border-color: color-mix(in srgb, var(--ko) 50%, transparent); }
-.sc2 > summary > .sc-chev { color: var(--mut); font-size: 20px; line-height: 1; transition: transform .15s; }
-.sc2[open] > summary > .sc-chev { transform: rotate(90deg); }
+.sc2 > .sc-row > .sc-chev { color: var(--mut); font-size: 20px; line-height: 1; }
 @media (max-width: 700px) {
-  .sc2 > summary .sc-ch { display: none; }
-  .sc2 > summary > .sc-mvp { display: none; }
+  .sc2 > .sc-row .sc-ch { display: none; }
+  .sc2 > .sc-row > .sc-mvp { display: none; }
+}
+.sc2 > .sc-ed { flex: none; margin-right: 12px; }
+/* Page d'une série : retour, précédent / suivant, en-tête, objectif, notes et games */
+.sp-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.sp-top > .sc-sp { flex: 1; }
+.sp-back { color: var(--mut); text-decoration: none; font-weight: 600; font-size: 13.5px; padding: 4px 0; }
+.sp-back:hover, .sp-back:focus-visible { color: var(--fg); }
+.sp-nav { display: inline-flex; align-items: baseline; gap: 6px; max-width: 280px; padding: 5px 10px; border: 1px solid var(--bd); border-radius: 4px; background: var(--pn); color: var(--fg); text-decoration: none; font-size: 13px; white-space: nowrap; }
+.sp-nav small { color: var(--mut); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.sp-nav b { overflow: hidden; text-overflow: ellipsis; }
+.sp-nav:hover, .sp-nav:focus-visible { border-color: var(--ac); }
+.sp-hd { display: flex; align-items: center; gap: 28px; padding: 16px 20px; margin-bottom: 14px; background: var(--pn); border: 1px solid var(--bd); border-radius: 6px; }
+.sp-hd.sw { box-shadow: inset 3px 0 0 var(--ok); }
+.sp-hd.sl { box-shadow: inset 3px 0 0 var(--ko); }
+.sp-ti { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.sp-ti h1 { font-size: 30px; line-height: 1.1; overflow-wrap: anywhere; }
+.sp-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.sp-meta em { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ac); }
+.sp-meta em.m { color: var(--may); }
+.sp-mvp { display: inline-flex; align-items: baseline; gap: 6px; color: var(--gold); font-weight: 600; }
+.sp-mvp small { font-size: 11px; font-weight: 800; letter-spacing: .06em; }
+.sp-sc { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sp-sc > b { font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 36px; line-height: 1; }
+.sp-sc .gp { display: flex; gap: 4px; }
+.sp-notes { margin: 0 0 14px; padding: 8px 12px; background: var(--pn); border: 1px solid var(--bd); border-radius: 4px; }
+.sp-notes b { display: block; margin-bottom: 2px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+.sp-notes p { margin: 0; white-space: pre-wrap; }
+@media (max-width: 700px) {
+  .sp-hd { flex-wrap: wrap; gap: 12px 18px; padding: 12px 14px; }
+  .sp-ti { flex-basis: 100%; }
+  .sp-sc { flex-direction: row; gap: 10px; }
+  .sp-ti h1 { font-size: 24px; }
+  .sp-nav small { display: none; }
+  .sp-nav { max-width: 140px; }
 }
 /* Filtres en étiquettes */
 .chips-bar { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; padding: 12px 14px; background: var(--pn); border: 1px solid var(--bd); border-radius: 4px; }
@@ -1992,9 +2022,8 @@ section.nt-ctx { margin-bottom: 14px; }
   .pz-top, .pz-hero { margin-bottom: var(--d-gap); }
 
   /* Listes de séries (Scrims, Tournois) */
-  .sc2 > summary { padding-top: calc(var(--d-card) - 4px); padding-bottom: calc(var(--d-card) - 4px); }
-  .sc2 > :not(summary) { margin-bottom: calc(var(--d-gap) - 2px); }
-  .lz > .gtabs { margin-bottom: calc(var(--d-gap) - 2px); }
+  .sc2 > .sc-row { padding-top: calc(var(--d-card) - 4px); padding-bottom: calc(var(--d-card) - 4px); }
+  .sp-games > .gtabs { margin-bottom: calc(var(--d-gap) - 2px); }
 
   /* Tableau de game : les 5 lignes doivent tenir à l'écran */
   .hf.wb { padding: var(--d-row-y) 14px; row-gap: var(--d-row-gap); }
@@ -2011,5 +2040,5 @@ section.nt-ctx { margin-bottom: 14px; }
 
 /* Petits écrans de bureau et tablettes à l'horizontale : la ligne d'une série passe sur deux lignes au lieu de déborder */
 @media (min-width: 761px) and (max-width: 1000px) {
-  .sc2 > summary { flex-wrap: wrap; row-gap: 6px; }
+  .sc2 > .sc-row { flex-wrap: wrap; row-gap: 6px; }
 }

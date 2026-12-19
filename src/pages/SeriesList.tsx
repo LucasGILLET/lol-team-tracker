@@ -1,11 +1,12 @@
-/** Listes Scrims et Tournois / Ligue (séries dépliables), portées de la v60. */
-import { useEffect, useRef, useState } from "react";
+/** Listes Scrims et Tournois / Ligue (une ligne par série) et page dédiée à chaque série. */
+import { useState } from "react";
 import { useApp } from "../lib/ctx";
 import { byDate, fd, fmtOf, pct, res, spch } from "../lib/format";
-import type { Series } from "../lib/types";
+import type { Series, TeamState } from "../lib/types";
 import { Boards } from "../components/Board";
 import { Empty } from "../components/Empty";
 import { Badge } from "../components/Champ";
+import { linkClick, pathOf } from "../components/MobileNav";
 
 export function EmptyScrims() {
   const { can, openDr } = useApp();
@@ -62,26 +63,22 @@ function GoalReview({ s }: { s: Series }) {
   );
 }
 
-function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boolean; onToggle: (o: boolean) => void; tournoi?: boolean; game?: number }) {
-  const { S, can, openDr } = useApp();
+/** Adresse d'une série (et de l'une de ses games) : /scrims/<id>, /tournois/<id>:<game>. */
+const tabOf = (s: Series) => (s.kind === "tournoi" ? "tournois" : "scrims") as "tournois" | "scrims";
+
+/** Ligne compacte d'une série dans la liste : un lien vers sa page. */
+function SeriesRow({ s, tournoi }: { s: Series; tournoi?: boolean }) {
+  const { S, can, openDr, nav } = useApp();
   const r = res(s);
   const last = s.games[s.games.length - 1];
-  const mvp = s.mvp && !s.mvp.startsWith("e:") ? S.players.find((p) => p.id === s.mvp)?.name : "";
+  const mvp = mvpName(S, s);
   // Le MVP est entouré en doré sur sa vignette de champion ; son nom n'apparaît que s'il n'a pas de vignette.
   const mvpShown = !!mvp && !!last?.picks.some((p) => p.champ && p.pid === s.mvp);
-  const [seen, setSeen] = useState(open);
-  const ref = useRef<HTMLDetailsElement>(null);
-  // Arrivée depuis l'historique d'un joueur : on fait défiler jusqu'à la série ciblée.
-  useEffect(() => {
-    if (game == null || !ref.current) return;
-    const el = ref.current;
-    const t = setTimeout(() => { window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 120, behavior: "smooth" }); el.classList.add("focus"); }, 80);
-    return () => clearTimeout(t);
-  }, [game]);
+  const tab = tabOf(s);
   return (
-    <details ref={ref} className={`sc2${tournoi ? " t" : r.win ? " sw" : r.draw ? "" : " sl"}`} open={open}
-      onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; if (o) setSeen(true); onToggle(o); }}>
-      <summary>
+    <div className={`sc2${tournoi ? " t" : ""}${r.win ? " sw" : r.draw ? "" : " sl"}`}>
+      <a className="sc-row" href={pathOf(tab, s.id)} title={`Voir le ${tournoi ? "match" : "scrim"} contre ${s.opp}`}
+        onClick={linkClick(() => { nav(tab, s.id); window.scrollTo(0, 0); })}>
         <span className="mut">{fd(s.date)}</span>
         {tournoi && s.comp ? <span className="cmp">{s.comp}</span> : null}
         {tournoi && s.phase ? <span className="mut">{s.phase}</span> : null}
@@ -95,15 +92,14 @@ function SeriesItem({ s, open, onToggle, tournoi, game }: { s: Series; open: boo
           <span className="sc-ch" title="Nos champions sur la dernière game">{last.picks.map((p, i) => (p.champ ? <span key={i} className={p.pid === s.mvp ? "sc-mv" : undefined} title={p.pid === s.mvp ? `MVP du coach : ${mvp}` : undefined}><Badge c={p.champ} /></span> : null))}</span>
         )}
         {mvp && !mvpShown && <span className="sc-mvp" title="MVP du coach">{mvp}</span>}
-        {can("coach") && <button onClick={(e) => { e.preventDefault(); openDr(tournoi ? "tournoi" : "scrim", s.id); }}>Modifier</button>}
         <span className="sc-chev" aria-hidden="true">›</span>
-      </summary>
-      {s.goal ? <GoalReview s={s} /> : null}
-      {s.notes ? <p className="mut">{s.notes}</p> : null}
-      <div className="lz">{(open || seen) && <Boards s={s} initial={game} />}</div>
-    </details>
+      </a>
+      {can("coach") && <button type="button" className="sc-ed" onClick={() => openDr(tournoi ? "tournoi" : "scrim", s.id)}>Modifier</button>}
+    </div>
   );
 }
+
+const mvpName = (S: TeamState, s: Series) => (s.mvp && !s.mvp.startsWith("e:") ? S.players.find((p) => p.id === s.mvp)?.name || "" : "");
 
 /** Cible « idSérie:indexGame » transmise dans l'adresse (/scrims/…). */
 const parseFocus = (focus?: string) => {
@@ -112,17 +108,78 @@ const parseFocus = (focus?: string) => {
   return k > 0 ? { id: focus.slice(0, k), game: Number(focus.slice(k + 1)) || 0 } : { id: focus, game: 0 };
 };
 
-function useOpenIds(focusId?: string) {
-  const [ids, setIds] = useState<Set<string> | null>(focusId ? new Set([focusId]) : null);
-  // Aucune série ouverte par défaut (sauf celle ciblée depuis l'historique d'un joueur).
-  const isOpen = (s: Series, _i: number) => (ids ? ids.has(s.id) : false);
-  const toggle = (list: Series[], s: Series, o: boolean) => {
-    const base = ids || new Set<string>();
-    const n = new Set(base);
-    if (o) n.add(s.id); else n.delete(s.id);
-    setIds(n);
-  };
-  return { isOpen, toggle };
+/** Page dédiée à une série (scrim ou match de tournoi) : en-tête, objectif et bilan, notes, puis le détail des games. */
+function SeriesPage({ id, game, tournoi }: { id: string; game: number; tournoi?: boolean }) {
+  const { S, can, openDr, nav } = useApp();
+  const listTab = tournoi ? "tournois" : "scrims";
+  const back = (
+    <a className="sp-back" href={pathOf(listTab)} onClick={linkClick(() => { nav(listTab); window.scrollTo(0, 0); })}>
+      ‹ {tournoi ? "Tournois / Ligue" : "Scrims"}
+    </a>
+  );
+  const s = [...S.scrims, ...S.tournois].find((x) => x.id === id);
+  if (!s) {
+    return (
+      <>
+        {back}
+        <Empty icon={listTab} title={tournoi ? "Match introuvable" : "Scrim introuvable"}
+          action={<button type="button" className="pri" onClick={() => nav(listTab)}>Voir la liste</button>}>
+          Il a peut-être été supprimé.
+        </Empty>
+      </>
+    );
+  }
+  const t = s.kind === "tournoi";
+  const tab = tabOf(s);
+  const r = res(s);
+  const mvp = mvpName(S, s);
+  const p = spch(s);
+  // Précédent / suivant dans l'ordre des dates, parmi les séries du même type.
+  const all = [...(t ? S.tournois : S.scrims)].sort(byDate);
+  const k = all.findIndex((x) => x.id === s.id);
+  const prev = k > 0 ? all[k - 1] : undefined, next = k >= 0 && k < all.length - 1 ? all[k + 1] : undefined;
+  const step = (x: Series | undefined, dir: "p" | "n") => x ? (
+    <a className={`sp-nav ${dir}`} href={pathOf(tab, x.id)} title={`${dir === "p" ? "Précédent" : "Suivant"} : ${x.opp}, le ${fd(x.date)}`}
+      onClick={linkClick(() => { nav(tab, x.id); window.scrollTo(0, 0); })}>
+      {dir === "p" && "‹ "}<small>{dir === "p" ? "Précédent" : "Suivant"}</small><b>{x.opp}</b>{dir === "n" && " ›"}
+    </a>
+  ) : null;
+  return (
+    <>
+      <div className="sp-top">
+        {back}
+        <span className="sc-sp" />
+        {step(prev, "p")}
+        {step(next, "n")}
+      </div>
+      <header className={`sp-hd${r.win ? " sw" : r.draw ? "" : " sl"}`}>
+        <div className="sp-ti">
+          <span className="sp-meta">
+            <em className={t ? "m" : "s"}>{t ? "Match officiel" : "Scrim"}</em>
+            {t && s.comp ? <span className="cmp">{s.comp}</span> : null}
+            {t && s.phase ? <span className="mut">{s.phase}</span> : null}
+            <span className="mut">{fd(s.date)}</span>
+          </span>
+          <h1>{s.opp}</h1>
+          <span className="sp-meta">
+            <span className="fmt">BO{fmtOf(s)}</span>
+            {p.length ? <span className="fmt pch" title="Patch">Patch {p.join(" / ")}</span> : null}
+            {mvp && <span className="sp-mvp" title="MVP du coach"><small>MVP</small>{mvp}</span>}
+          </span>
+        </div>
+        <div className="sp-sc">
+          <b className={r.win ? "W" : r.draw ? "" : "L"}>{r.w}–{r.l}</b>
+          <span className="gp">{s.games.map((g, i) => <i key={i} className={g.win ? "fw" : "fl"}>{g.win ? "V" : "D"}</i>)}</span>
+          <small className="mut">{r.win ? "Victoire" : r.draw ? "Égalité" : "Défaite"}</small>
+        </div>
+        {can("coach") && <button type="button" className="sp-ed" onClick={() => openDr(t ? "tournoi" : "scrim", s.id)}>Modifier</button>}
+      </header>
+      {s.goal ? <GoalReview s={s} /> : null}
+      {s.notes ? <div className="sp-notes"><b>Notes</b><p>{s.notes}</p></div> : null}
+      {s.games.length ? <div className="sp-games"><Boards s={s} initial={game} /></div>
+        : <Empty small icon={listTab} title="Aucune game saisie">{can("coach") ? "Ajoute les games avec « Modifier »." : "Les games n’ont pas encore été saisies."}</Empty>}
+    </>
+  );
 }
 
 export function Scrims({ focus }: { focus?: string }) {
@@ -130,12 +187,12 @@ export function Scrims({ focus }: { focus?: string }) {
   const [filt, setFilt] = useState("");
   const [rf, setRf] = useState<"" | "w" | "l">("");
   const fo = parseFocus(focus);
-  const { isOpen, toggle } = useOpenIds(fo?.id);
   // Patchs du plus récent au plus ancien (un BO joué sur deux patchs compte pour les deux).
   const cnt = new Map<string, number>();
   S.scrims.forEach((s) => spch(s).forEach((p) => cnt.set(p, (cnt.get(p) || 0) + 1)));
   const patches = [...cnt.keys()].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
   const f = patches.includes(filt) ? filt : "";
+  if (fo) return <SeriesPage id={fo.id} game={fo.game} />;
   const list = S.scrims.filter((s) => (!f || spch(s).includes(f)) && (!rf || (rf === "w" ? res(s).win : !res(s).win && !res(s).draw))).sort((a, b) => byDate(b, a));
   return (
     <>
@@ -149,7 +206,7 @@ export function Scrims({ focus }: { focus?: string }) {
           {patches.length > 1 && <Chips label="Patch" value={f} onChange={setFilt} options={[["", "Tous"], ...patches.map((p) => [p, `${p} · ${cnt.get(p)}`] as [string, string])]} />}
         </div>
       )}
-      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />)
+      {list.length ? list.map((s) => <SeriesRow key={s.id} s={s} />)
         : S.scrims.length ? <Empty small icon="scrims" title="Aucun scrim avec ces filtres" action={<button type="button" className="pri" onClick={() => { setFilt(""); setRf(""); }}>Voir tous les scrims</button>} />
         : <EmptyScrims />}
       {list.length > 0 && list.length < 4 && can("coach") && <button type="button" className="add-more" onClick={() => openDr("scrim")}>+ Saisir le prochain scrim</button>}
@@ -161,7 +218,7 @@ export function Tournois({ focus }: { focus?: string }) {
   const { S, can, openDr } = useApp();
   const [filtC, setFiltC] = useState("");
   const fo = parseFocus(focus);
-  const { isOpen, toggle } = useOpenIds(fo?.id);
+  if (fo) return <SeriesPage id={fo.id} game={fo.game} tournoi />;
   const T = S.tournois;
   const cn = (s: Series) => s.comp || "Sans compétition";
   const comps = [...new Set(T.map(cn))].sort();
@@ -193,7 +250,7 @@ export function Tournois({ focus }: { focus?: string }) {
           })}
         </div>
       )}
-      {list.length ? list.map((s, i) => <SeriesItem key={s.id} s={s} tournoi open={isOpen(s, i)} onToggle={(o) => toggle(list, s, o)} game={fo?.id === s.id ? fo.game : undefined} />) : (
+      {list.length ? list.map((s) => <SeriesRow key={s.id} s={s} tournoi />) : (
         <Empty icon="tournois" title="Aucun match officiel pour l’instant"
           action={can("coach") && <button className="pri" onClick={() => openDr("tournoi")}>Saisir un match</button>}>
           Les matchs de tournoi et de ligue sont suivis à part des scrims, avec leur propre bilan par compétition.
