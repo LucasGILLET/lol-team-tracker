@@ -62,6 +62,9 @@ async function cached(ids: string[], region: string | undefined, depth: Depth): 
   return got;
 }
 
+/** Données lues chez Riot depuis moins longtemps que ça : considérées à jour par « Mettre à jour ». */
+const FRESH_MS = 2 * 60e3;
+
 /**
  * Charge les profils de `ids`.
  * - `once` : seulement ce qui est déjà en base ; `pending` dit si le serveur est encore en train de lire.
@@ -86,7 +89,10 @@ export async function loadProfiles(ids: string[], opts: {
     return pr;
   }
 
-  let r: QResp = await api<QResp>("POST", "/api/riot/queue", { players: all, region: opts.region, depth: opts.depth, since: opts.since });
+  // « Mettre à jour » : ce qui a été lu chez Riot il y a moins de 2 minutes compte comme à jour (pas de relecture
+  // de tout le compte, ni d'attente dans la file, quand on vient de charger les mêmes données sur une autre page).
+  const since = opts.since ? Math.min(opts.since, Date.now() - FRESH_MS) : undefined;
+  let r: QResp = await api<QResp>("POST", "/api/riot/queue", { players: all, region: opts.region, depth: opts.depth, since });
   let { state } = r;
   let eta = 0;
   for (let round = 0; round < 2000 && !opts.stop?.(); round++) {
