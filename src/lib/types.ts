@@ -9,6 +9,8 @@ export interface Player {
   active: boolean;
   /** Pool de champions en tier list (S, A, B, C, à éviter) ; l'ordre dans un niveau compte. */
   pool?: PoolEntry[];
+  /** Tier list voulue par le coach pour ce joueur (même format que `pool`). */
+  coachPool?: PoolEntry[];
   /** Comptes secondaires (Riot ID), additionnés dans la préparation et le pool réel. */
   alts?: string[];
   /** Icône d'invocateur (lue chez Riot à l'enregistrement de l'équipe). */

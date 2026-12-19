@@ -209,3 +209,26 @@ export function mostBannedSafe(players: PoolPlayer[], hab: { games: number; list
   }
   return null;
 }
+
+// ------------------------------------------------------------------ tier list voulue par le coach
+const RANK: Record<PoolTier, number> = { S: 0, A: 1, B: 2, C: 3, eviter: 4 };
+
+export interface CmpRow { champ: string; me?: PoolTier; want?: PoolTier; note?: string }
+
+/** Tier list du joueur face à celle du coach. */
+export function comparePools(mine: PoolEntry[], want: PoolEntry[]): { work: CmpRow[]; ok: CmpRow[]; drop: CmpRow[] } {
+  const m = new Map(mine.map((e) => [metaKey(e.champ), e]));
+  const w = new Map(want.map((e) => [metaKey(e.champ), e]));
+  const work: CmpRow[] = [], ok: CmpRow[] = [], drop: CmpRow[] = [];
+  want.forEach((e) => {
+    const a = m.get(metaKey(e.champ));
+    const row = { champ: e.champ, me: a?.tier, want: e.tier, note: e.note || undefined };
+    if (e.tier === "eviter") { if (a && a.tier !== "eviter") drop.push(row); return; }
+    // À travailler : absent de son pool, ou rangé plus bas (ou « à éviter ») que ce que veut le coach.
+    if (!a || RANK[a.tier] > RANK[e.tier]) work.push(row); else ok.push(row);
+  });
+  // Ses champions sûrs (S, A) que le coach n'a pas mis dans sa liste.
+  mine.filter((e) => (e.tier === "S" || e.tier === "A") && !w.has(metaKey(e.champ))).forEach((e) => drop.push({ champ: e.champ, me: e.tier }));
+  const by = (x: CmpRow, y: CmpRow) => RANK[x.want ?? "eviter"] - RANK[y.want ?? "eviter"];
+  return { work: work.sort(by), ok: ok.sort(by), drop };
+}

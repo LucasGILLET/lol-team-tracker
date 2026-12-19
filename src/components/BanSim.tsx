@@ -18,7 +18,7 @@ import { Badge } from "./Champ";
 import { ChampInput } from "./ChampInput";
 import { RoleIcon } from "./icons";
 import { Modal } from "./Modal";
-import { PoolCard, useProMeta } from "./Pool";
+import { PoolTabs, useProMeta } from "./Pool";
 
 const MAX_BANS = 5; // bans en un clic : les 5 premiers de chaque liste
 const MODE_KEY = "bansim-mode";
@@ -163,7 +163,7 @@ export function BanSim() {
       {editP && (
         <Modal className="ptm" label={`Pool de ${editP.name}`} onClose={() => setEdit(null)}>
           <h2 className="ptm-h">Pool de {editP.name} <small className="mut">· {editP.role} · même éditeur que sur son profil</small></h2>
-          <PoolCard pid={editP.id} />
+          <PoolTabs pid={editP.id} />
         </Modal>
       )}
     </div>

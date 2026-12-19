@@ -100,8 +100,8 @@ async function loadState() {
   const q = (await db()).query;
   const [team] = await q<{ name: string; region: string; logo_v: number; has_logo: boolean; form_cfg: Record<string, number> | null }>(
     "select name, region, logo_v, logo <> '' as has_logo, form_cfg from team where id = 1");
-  const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean; pool: unknown[]; alts: string[]; icon: number | null }>(
-    "select id, name, role, riot_id, active, pool, alts, icon from players order by sort, id");
+  const players = await q<{ id: string; name: string; role: string; riot_id: string | null; active: boolean; pool: unknown[]; coach_pool: unknown[]; alts: string[]; icon: number | null }>(
+    "select id, name, role, riot_id, active, pool, coach_pool, alts, icon from players order by sort, id");
   // Dispos : la semaine type (« 1-2030 ») et les dates précises (« 2026-12-01-2030 ») à partir de 14 jours en arrière.
   const av = await q<{ player_id: string; slot: string; status: number }>(
     `select player_id, slot, status from availability
@@ -139,7 +139,7 @@ async function loadState() {
     // Version du logo (0 = pas de logo) ; l'image elle-même est servie par /api/logo.
     logo: team?.has_logo ? team.logo_v || 1 : 0,
     players: players.map((p) => ({
-      id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active, pool: readPool(p.pool),
+      id: p.id, name: p.name, role: p.role, riotId: p.riot_id || "", active: p.active, pool: readPool(p.pool), coachPool: readPool(p.coach_pool),
       alts: p.alts || [], ...(p.icon != null ? { icon: p.icon } : {}),
     })),
     avail,
@@ -800,6 +800,16 @@ route("PUT", "/api/players/:id/pool", "player", async ({ req, me, p }) => {
   return json({ ok: true, pool });
 });
 
+// Tier list voulue par le coach pour un joueur : seul le staff la modifie, tout le monde la lit (dans /api/state).
+route("PUT", "/api/players/:id/coach-pool", "coach", async ({ req, p }) => {
+  const c = await body(req, z.object({ pool: PoolZ }));
+  const seen = new Set<string>();
+  const pool = c.pool.filter((x) => { const k = x.champ.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const r = await (await db()).query("update players set coach_pool = $2::jsonb where id = $1 returning id", [p.id, JSON.stringify(pool)]);
+  if (!r.length) throw new HttpError(404, "Joueur introuvable.");
+  return json({ ok: true, pool });
+});
+
 // --- logo de l'équipe
 const LOGO_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 route("GET", "/api/logo", "player", async () => {
@@ -927,9 +937,12 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
     ["delete from champ_goals", []],
     // Les notes privées ne sont pas dans la sauvegarde : elles sont gardées. Une sauvegarde d'avant les notes n'y touche pas.
     ...(t.notes ? [["delete from notes where vis <> 'private'", []] as Stmt] : []),
-    [`insert into players (id, name, role, riot_id, sort, active)
-      select id, name, role, riot_id, sort, active from jsonb_populate_recordset(null::players, $1::jsonb)
-      on conflict (id) do update set name = excluded.name, role = excluded.role, riot_id = excluded.riot_id, sort = excluded.sort, active = excluded.active`, [j(t.players)]],
+    // Pools (du joueur et voulu par le coach) : repris s'ils sont dans la sauvegarde, sinon ceux du site sont gardés.
+    [`insert into players (id, name, role, riot_id, sort, active, pool, coach_pool)
+      select id, name, role, riot_id, sort, active, coalesce(pool, '[]'::jsonb), coalesce(coach_pool, '[]'::jsonb) from jsonb_populate_recordset(null::players, $1::jsonb)
+      on conflict (id) do update set name = excluded.name, role = excluded.role, riot_id = excluded.riot_id, sort = excluded.sort, active = excluded.active,
+        pool = case when $2 then excluded.pool else players.pool end, coach_pool = case when $3 then excluded.coach_pool else players.coach_pool end`,
+      [j(t.players), t.players.some((x) => "pool" in x), t.players.some((x) => "coach_pool" in x)]],
     ["insert into series select * from jsonb_populate_recordset(null::series, $1::jsonb)", [j(t.series.map((r) => ({ ...r, updated_by: null })))]],
     ["insert into games select * from jsonb_populate_recordset(null::games, $1::jsonb)", [j(t.games)]],
     ["select setval(pg_get_serial_sequence('games', 'id'), greatest((select max(id) from games), 1))", []],

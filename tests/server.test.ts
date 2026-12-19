@@ -138,6 +138,24 @@ describe("revue, bilan d'objectif et pool", () => {
   });
 });
 
+describe("tier list voulue par le coach", () => {
+  it("le coach l'enregistre, le joueur la lit sans pouvoir la modifier", async () => {
+    const st = (await call("GET", "/api/state")).data;
+    const pid = st.players[2].id;
+    const mine = await member("player", "joueur-tl@test.local", pid);
+    const coach = await member("coach", "coach-tl@test.local");
+    const pool = [{ champ: "Ahri", tier: "S" }, { champ: "ahri", tier: "B" }, { champ: "Azir", tier: "A", note: "à bosser" }];
+    expect((await as(coach, () => call("PUT", `/api/players/${pid}/coach-pool`, { pool }))).status).toBe(200);
+    const pl = (await as(mine, () => call("GET", "/api/state"))).data.players.find((x: { id: string }) => x.id === pid);
+    expect(pl.coachPool).toEqual([{ champ: "Ahri", tier: "S", note: "" }, { champ: "Azir", tier: "A", note: "à bosser" }]);
+    // Son propre pool n'est pas touché.
+    expect(pl.pool).toEqual(st.players[2].pool);
+    expect((await as(mine, () => call("PUT", `/api/players/${pid}/coach-pool`, { pool: [] }))).status).toBe(403);
+    expect((await as(coach, () => call("PUT", `/api/players/${pid}/coach-pool`, { pool: [{ champ: "Ahri", tier: "Z" }] }))).status).toBe(400);
+    expect((await as(coach, () => call("PUT", "/api/players/inconnu/coach-pool", { pool: [] }))).status).toBe(404);
+  });
+});
+
 describe("espace coach", () => {
   it("enregistre, ferme et sauvegarde les objectifs du moment", async () => {
     const pid = (await call("GET", "/api/state")).data.players[0].id;

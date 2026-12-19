@@ -237,3 +237,24 @@ body:has(.pt-ghost) { cursor: grabbing; }
 /* Glisser depuis l'image du champion : l'image ne doit jamais être glissée par le navigateur */
 .pt-tile.mv, .pt-tile.mv * { -webkit-user-select: none; user-select: none; }
 .pt-tile.mv img { -webkit-user-drag: none; user-drag: none; pointer-events: none; }
+
+/* Tier list voulue par le coach : bascule de vue et comparaison (à travailler, à laisser de côté). */
+.pt-views button { white-space: nowrap; }
+.pc .pt-top { margin-bottom: 10px; }
+.pc-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pc-col { background: var(--pn2); border: 1px solid var(--bd); border-top: 2px solid var(--c, var(--bd-hi)); border-radius: 6px; padding: 10px; min-width: 0; }
+.pc-col.work { --c: var(--may); }
+.pc-col.drop { --c: var(--mut); }
+.pc-col h3 { margin: 0; font-size: 14.5px; display: flex; align-items: baseline; gap: 6px; }
+.pc-col h3 i { font-style: normal; font-size: 12.5px; color: var(--mut); }
+.pc-col > small { display: block; margin: 2px 0 8px; font-size: 12px; }
+.pc-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pc-col li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+.pc-col li .ic, .pc-col li .bg { width: 28px; height: 28px; border-radius: 4px; }
+.pc-col li b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-ts { display: inline-flex; align-items: center; gap: 4px; color: var(--mut); font-size: 12px; }
+.pc-t { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 3px; font-size: 12px; font-weight: 800;
+  color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.pc-t.none { --c: var(--mut); font-weight: 400; }
+.pc-n { grid-column: 2 / -1; font-size: 11.5px; color: var(--mut); }
+@media (max-width: 900px) { .pc-cols { grid-template-columns: 1fr; } }

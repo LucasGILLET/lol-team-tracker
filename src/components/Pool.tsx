@@ -7,7 +7,7 @@
  * (glisser-déposer, touches 1 à 5 pour le niveau, flèches pour l'ordre, Suppr pour retirer).
  */
 import "../styles/pools.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../lib/api";
 import { useApp } from "../lib/ctx";
 import { canonChamp, champById, champByKey } from "../lib/dd";
@@ -15,7 +15,7 @@ import { atRole, buildMeta, mergeProfiles, metaKey, metaOf, ROLE_LIST, type Cham
 import { loadProfiles, peekProfiles, progText, type Progress } from "../lib/soloq";
 import { plRows } from "../lib/stats";
 import { playableAt } from "../lib/champRoles";
-import { placeIn, poolAlerts, poolOf, shiftIn, TIERS, tierInfo, type ChampFacts } from "../lib/pool";
+import { comparePools, placeIn, poolAlerts, poolOf, shiftIn, TIERS, tierInfo, type ChampFacts, type CmpRow } from "../lib/pool";
 import type { PoolEntry, PoolTier } from "../lib/types";
 import { SkTiles } from "./Skeleton";
 import { Badge } from "./Champ";
@@ -50,11 +50,16 @@ const kPts = (p: number) => (p >= 1e6 ? `${(p / 1e6).toFixed(1).replace(".", ","
 interface Facts extends ChampFacts { mastery?: number; meta?: number }
 interface Cand { champ: string; why: string }
 
-export function PoolCard({ pid, solo: shared }: { pid: string; solo?: Solo }) {
+/**
+ * `coach` : la tier list voulue par le coach pour ce joueur (même éditeur, réservé au staff) au lieu du pool du joueur.
+ * `nav` : de quoi passer d'une vue à l'autre, affiché à côté du titre.
+ */
+export function PoolCard({ pid, solo: shared, coach, nav }: { pid: string; solo?: Solo; coach?: boolean; nav?: ReactNode }) {
   const { S, me, can, patchState, toast, reload } = useApp();
   const pl = S.players.find((p) => p.id === pid);
-  const pool = useMemo(() => poolOf(pl), [pl]);
-  const edit = can("coach") || me.playerId === pid;
+  const pool = useMemo(() => poolOf(coach ? { pool: pl?.coachPool } : pl), [pl, coach]);
+  const field = coach ? "coachPool" : "pool";
+  const edit = coach ? can("coach") : can("coach") || me.playerId === pid;
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [num, setNumS] = useState<Num>(() => (localStorage.getItem(NUM_KEY) as Num) || "scrim");
@@ -109,12 +114,12 @@ export function PoolCard({ pid, solo: shared }: { pid: string; solo?: Solo }) {
 
   const save = async (next: PoolEntry[]) => {
     if (next.length > MAX) { toast(`${MAX} champions au plus dans un pool.`, "err"); return; }
-    const prev = pl?.pool;
-    patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, pool: next } : p)) }));
+    const prev = pl?.[field];
+    patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, [field]: next } : p)) }));
     setBusy(true);
-    try { await api("PUT", `/api/players/${encodeURIComponent(pid)}/pool`, { pool: next.map((e) => ({ champ: e.champ, tier: e.tier, note: e.note || "" })) }); }
+    try { await api("PUT", `/api/players/${encodeURIComponent(pid)}/${coach ? "coach-pool" : "pool"}`, { pool: next.map((e) => ({ champ: e.champ, tier: e.tier, note: e.note || "" })) }); }
     catch (e) {
-      patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, pool: prev } : p)) }));
+      patchState((s) => ({ ...s, players: s.players.map((p) => (p.id === pid ? { ...p, [field]: prev } : p)) }));
       toast((e as Error).message, "err");
     } finally { setBusy(false); }
   };
@@ -184,8 +189,12 @@ export function PoolCard({ pid, solo: shared }: { pid: string; solo?: Solo }) {
     <div className="ptl" ref={box} onKeyDown={onKey}>
       <section className="pp-card pt-main">
         <div className="pt-top">
-          <h2>Pool de champions</h2>
-          <span className="mut small">Une rangée par niveau · le premier de la rangée est le plus sûr</span>
+          <h2>{coach ? "Tier list voulue par le coach" : "Pool de champions"}</h2>
+          {nav}
+          <span className="mut small">{coach ? `Ce que le coach veut voir dans le pool de ${pl.name}` : "Une rangée par niveau · le premier de la rangée est le plus sûr"}</span>
+          {coach && edit && !pool.length && poolOf(pl).length > 0 && (
+            <button type="button" disabled={busy} onClick={() => void save(poolOf(pl))} title="Copier la tier list actuelle du joueur pour la retoucher">Partir de celle du joueur</button>
+          )}
           <span className="pt-sp" />
           <span className="mut small">Chiffres :</span>
           <span className="pt-seg" role="group" aria-label="Chiffres sous les champions">
@@ -227,6 +236,80 @@ export function PoolCard({ pid, solo: shared }: { pid: string; solo?: Solo }) {
       </aside>
       {dnd.ghost}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ pool du joueur, tier list du coach, comparaison
+type PView = "mine" | "coach" | "cmp";
+const VIEW_KEY = "pool-view";
+
+/**
+ * Pool d'un joueur avec, si le coach en a fait une (ou pour le staff), la tier list voulue par le coach
+ * et la comparaison des deux : ce que le joueur doit travailler et ce qu'il peut laisser de côté.
+ */
+export function PoolTabs({ pid, solo }: { pid: string; solo?: Solo }) {
+  const { S, can } = useApp();
+  const pl = S.players.find((p) => p.id === pid);
+  const [v, setV] = useState<PView>(() => (localStorage.getItem(VIEW_KEY) as PView) || "mine");
+  const pick = (x: PView) => { setV(x); try { localStorage.setItem(VIEW_KEY, x); } catch { /* stockage indisponible */ } };
+  const hasC = !!pl?.coachPool?.length;
+  if (!pl) return null;
+  // Pas de tier list du coach et pas le droit d'en faire : seulement le pool du joueur.
+  if (!hasC && !can("coach")) return <PoolCard pid={pid} solo={solo} />;
+  const nav = (
+    <span className="pt-seg pt-views" role="group" aria-label="Vue du pool">
+      {([["mine", "Pool du joueur"], ["coach", "Voulue par le coach"], ["cmp", "Comparer"]] as [PView, string][]).map(([k, l]) => (
+        <button key={k} type="button" className={v === k ? "on" : ""} aria-pressed={v === k} onClick={() => pick(k)}>{l}</button>
+      ))}
+    </span>
+  );
+  if (v === "cmp") return <PoolCompare pid={pid} nav={nav} onEdit={can("coach") ? () => pick("coach") : undefined} />;
+  return <PoolCard key={v} pid={pid} solo={solo} coach={v === "coach"} nav={nav} />;
+}
+
+function PoolCompare({ pid, nav, onEdit }: { pid: string; nav: ReactNode; onEdit?: () => void }) {
+  const { S, me } = useApp();
+  const pl = S.players.find((p) => p.id === pid)!;
+  const want = poolOf({ pool: pl.coachPool });
+  const { work, drop } = useMemo(() => comparePools(poolOf(pl), want), [pl, want]); // eslint-disable-line react-hooks/exhaustive-deps
+  const you = me.playerId === pid ? "Toi" : pl.name;
+  const chip = (t?: PoolTier) => <span className={`pc-t${t ? ` t-${t}` : " none"}`}>{t ? tierInfo(t).mark : "—"}</span>;
+  const col = (title: string, hint: string, cls: string, rows: CmpRow[], empty: string) => (
+    <div className={`pc-col ${cls}`}>
+      <h3>{title} <i>{rows.length}</i></h3>
+      <small className="mut">{hint}</small>
+      {rows.length ? (
+        <ul>
+          {rows.map((r) => (
+            <li key={r.champ} title={r.note ? `Note du coach : ${r.note}` : undefined}>
+              <Badge c={r.champ} />
+              <b>{r.champ}</b>
+              <span className="pc-ts" aria-label={`${you} : ${r.me ? tierInfo(r.me).l : "absent"} · coach : ${r.want ? tierInfo(r.want).l : "pas dans sa liste"}`}>
+                {chip(r.me)}<span aria-hidden="true">→</span>{chip(r.want)}
+              </span>
+              {r.note && <small className="pc-n">{r.note}</small>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="mut small">{empty}</p>}
+    </div>
+  );
+  return (
+    <section className="pp-card pc">
+      <div className="pt-top">
+        <h2>Comparer avec le coach</h2>
+        {nav}
+        <span className="mut small">{you === "Toi" ? "Ta tier list" : `La tier list de ${pl.name}`} (à gauche de la flèche) face à celle voulue par le coach (à droite)</span>
+      </div>
+      {!want.length ? (
+        <p className="mut">Le coach n’a pas encore fait de tier list pour {pl.name}.{onEdit && <> <button type="button" className="lnk" onClick={onEdit}>La créer</button></>}</p>
+      ) : (
+        <div className="pc-cols">
+          {col("À travailler", "Absent de la tier list ou rangé plus bas que ce que veut le coach", "work", work, "Rien : tout est au niveau voulu.")}
+          {col("À laisser de côté", "À éviter pour le coach, ou sûr (S, A) mais absent de sa liste", "drop", drop, "Rien à laisser de côté.")}
+        </div>
+      )}
+    </section>
   );
 }
 

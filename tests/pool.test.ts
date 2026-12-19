@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  afterBans, banPlan, banTargets, habitualBans, metaBans, mostBannedSafe, normPool, normTier, oppBans, placeIn, poolAlerts, safeChamps, shiftIn,
+  afterBans, banPlan, banTargets, comparePools, habitualBans, metaBans, mostBannedSafe, normPool, normTier, oppBans, placeIn, poolAlerts, safeChamps, shiftIn,
 } from "../src/lib/pool";
 import { readPool } from "../server/validation";
 import type { PoolEntry } from "../src/lib/types";
@@ -110,5 +110,18 @@ describe("bans types", () => {
     const m = mostBannedSafe(TEAM as never, habitualBans(S, 90, new Date("2026-12-10")));
     expect(m).toMatchObject({ c: "Aatrox", n: 2, games: 3 });
     expect(m?.player.name).toBe("Brann");
+  });
+});
+
+describe("comparePools", () => {
+  it("range chaque champion : à travailler, au niveau, à laisser de côté", () => {
+    const e = (champ: string, tier: PoolEntry["tier"], note = "") => ({ champ, tier, note });
+    const mine = [e("Ahri", "B"), e("Azir", "S"), e("Zed", "A"), e("Yone", "C"), e("Lux", "S")];
+    const want = [e("Ahri", "S", "à jouer en blind"), e("Azir", "A"), e("Orianna", "B"), e("Yone", "eviter"), e("Lux", "S")];
+    const r = comparePools(mine, want);
+    expect(r.work.map((x) => [x.champ, x.me, x.want])).toEqual([["Ahri", "B", "S"], ["Orianna", undefined, "B"]]);
+    expect(r.work[0].note).toBe("à jouer en blind");
+    expect(r.ok.map((x) => x.champ)).toEqual(["Lux", "Azir"]); // rangés selon la tier list du coach
+    expect(r.drop.map((x) => x.champ)).toEqual(["Yone", "Zed"]);
   });
 });

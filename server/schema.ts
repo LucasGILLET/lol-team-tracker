@@ -113,6 +113,8 @@ alter table series add column if not exists goal_note text not null default '';
 -- Pool de champions d'un joueur en tier list : [{ champ, tier (S, A, B, C, eviter), note }], dans l'ordre.
 -- Les anciens niveaux (confort, apprentissage) sont convertis à la lecture (server/validation.ts).
 alter table players add column if not exists pool jsonb not null default '[]';
+-- Tier list voulue par le coach pour ce joueur (même format que pool) : le joueur compare la sienne à celle-ci.
+alter table players add column if not exists coach_pool jsonb not null default '[]';
 -- Comptes secondaires d'un joueur (Riot ID) et son icône d'invocateur (lue chez Riot).
 alter table players add column if not exists alts jsonb not null default '[]';
 alter table players add column if not exists icon int;

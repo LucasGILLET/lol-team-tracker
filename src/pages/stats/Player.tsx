@@ -10,7 +10,7 @@ import { PpImg } from "../../components/Champ";
 import { RoleIcon, UiIcon } from "../../components/icons";
 import { Modal as Popup } from "../../components/Modal";
 import { Carousel } from "../../components/Carousel";
-import { PoolCard, SYNC_IC, useSoloQ, useTick, type Solo } from "../../components/Pool";
+import { PoolTabs, SYNC_IC, useSoloQ, useTick, type Solo } from "../../components/Pool";
 import { progText } from "../../lib/soloq";
 import { PlayerObjectives } from "../../components/CoachObjectives";
 import { ContextNotes } from "../../components/Notes";
@@ -214,7 +214,7 @@ export function PlayerStats({ pid }: { pid: string }) {
       <div className="pp-card"><Radar pid={pid} name={pl.name} all={R} /></div>
       </>}
       {tab === "champions" && <>
-      <PoolCard pid={pid} solo={pl.riotId ? solo : undefined} />
+      <PoolTabs pid={pid} solo={pl.riotId ? solo : undefined} />
         <div className="pp-card">
           <h2>Champions joués</h2>
           <div className="pp-list">
