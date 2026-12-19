@@ -106,11 +106,13 @@ export function BanSim() {
 
   const addBan = (side: "them" | "us") => { const c = canonChamp(add.trim()); if (c && !isBanned(c)) ban(side, c); setAdd(""); };
   const at = prep ? new Date(prep.at) : null;
+  const help = `${mode === "pool" ? "S : signature · A : confort · B : jouable · C : apprentissage. La jauge compte les S et A encore disponibles." : "Champions du plus joué au moins joué à leur poste (games · % de victoires, ★ : maîtrise). La jauge compte leurs 5 premiers encore disponibles."} Adversaire : sa jauge compte ses 5 premiers champions encore disponibles. Clic : bannir (sur nos joueurs, un ban adverse ; sur les leurs, notre ban) · double-clic : mettre en avant. Survol d’un champion : son nom et ses chiffres.`;
   return (
     <div className="bs">
       <section className="pp-card">
         <div className="bs-top">
           <h2>Simulateur de bans</h2>
+          <span className="bs-help" tabIndex={0} role="note" aria-label={help} title={help}>?</span>
           <Slots label="Leurs bans" list={theirB} onRemove={unban} />
           <Slots label="Nos bans" list={ourB} onRemove={unban} us />
           <div className="seg bs-mode" role="radiogroup" aria-label="Notre équipe vue par">
@@ -160,9 +162,6 @@ export function BanSim() {
           ) : <p className="mut">Aucune préparation sur cet appareil : lance-en une dans « Préparer un adversaire », ses joueurs apparaîtront ici.</p>}
         </div>
 
-        <div className="bs-legend">
-          <span>{mode === "pool" ? "S : signature · A : confort · B : jouable · C : apprentissage. La jauge compte les S et A encore disponibles. " : "Champions du plus joué au moins joué à leur poste (games · % de victoires, ★ : maîtrise). La jauge compte leurs 5 premiers encore disponibles. "}Clic : bannir · double-clic : mettre en avant.</span>
-        </div>
       </section>
       {editP && (
         <Modal className="ptm" label={`Pool de ${editP.name}`} onClose={() => setEdit(null)}>

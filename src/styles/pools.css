@@ -200,7 +200,21 @@ body:has(.pt-ghost) { cursor: grabbing; }
 .bs-sc.danger .bs-meter i.f { background: var(--ko); }
 .bs-rk { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-sc .bs-ch > span { font-variant-numeric: tabular-nums; }
+/* Tier list du simulateur en icônes seules (nom au survol) : de gros pools tiennent sur un écran 1080p. */
+.bs-rc .bs-cg, .bs-sc .bs-cg { gap: 2px; }
+.bs-rc, .bs-sc { padding: 8px; }
+.bs-rc .bs-grp { grid-template-columns: 12px minmax(0, 1fr); gap: 3px; padding-top: 3px; }
+.bs-rc .bs-ch { width: 30px; }
+.bs-rc .bs-ch .ic, .bs-rc .bs-ch .bg { width: 30px; height: 30px; border-radius: 4px; }
+.bs-rc .bs-ch > span { display: none; }
+.bs-rc .bs-ch.out::after { top: 15px; width: 36px; }
+.bs-rc .bs-grp small { padding-top: 7px; }
+.bs-sc .bs-ch { width: 38px; }
+.bs-sc .bs-ch .ic, .bs-sc .bs-ch .bg { width: 32px; height: 32px; border-radius: 4px; }
+.bs-sc .bs-ch > span { max-width: 40px; font-size: 9.5px; letter-spacing: -.2px; }
+.bs-sc .bs-ch.out::after { top: 16px; width: 38px; }
 .bs-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 12px; color: var(--mut); margin-top: 10px; align-items: center; }
+.bs-help { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--bd-hi); border-radius: 4px; font-size: 12px; font-weight: 700; color: var(--mut); cursor: help; }
 .bs-legend span { display: inline-flex; align-items: center; gap: 5px; }
 
 
