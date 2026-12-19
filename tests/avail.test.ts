@@ -1,6 +1,7 @@
 /** Tests des disponibilités : créneaux selon le jour, clés, semaine type, meilleur créneau, anciennes clés ignorées. */
 import { describe, expect, it } from "vitest";
-import { availAt, bestSlot, dayKey, dowOf, hasAvailSoon, slotCount, slotsOn, tplKey } from "../src/lib/avail";
+import { availAt, bestSlot, dayKey, dowOf, hasAvailSoon, mondayOf, slotCount, slotsOn, tplKey, weekDates } from "../src/lib/avail";
+import { isoD } from "../src/lib/format";
 import { ALL_SLOTS, hasSlot, isAvailKey, slotsFor } from "../src/lib/slots";
 import { PIDS, state } from "./fixtures";
 
@@ -80,5 +81,15 @@ describe("dispos", () => {
     // Mardi pris par un match : le samedi 15h
     const b2 = bestSlot(S, S.players, 7, new Set(["2026-12-15"]), at(MON))!;
     expect([b2.date, b2.slot.id]).toEqual([SAT, "1500"]);
+  });
+});
+
+describe("semaine du planning", () => {
+  it("commence le lundi de la semaine en cours, même un samedi ou un dimanche", () => {
+    expect(isoD(mondayOf(new Date(2026, 11, 19, 15)))).toBe("2026-12-14");
+    expect(isoD(mondayOf(new Date(2026, 11, 20, 23)))).toBe("2026-12-14");
+    expect(isoD(mondayOf(new Date(2026, 11, 14, 0)))).toBe("2026-12-14");
+    expect(weekDates(mondayOf(new Date(2026, 11, 19), 1))).toEqual(
+      ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]);
   });
 });

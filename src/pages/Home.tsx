@@ -9,7 +9,7 @@ import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 import { Carousel } from "../components/Carousel";
-import { bestSlot, dowOf, hasAvailSoon, slotCount, staffAt } from "../lib/avail";
+import { bestSlot, dowOf, hasAvailSoon, mondayOf, slotCount, staffAt } from "../lib/avail";
 import { ALL_SLOTS, hasSlot } from "../lib/slots";
 import { TeamLogo } from "../components/TeamLogo";
 import { EmptyScrims } from "./SeriesList";
@@ -146,7 +146,9 @@ function Poster({ compact }: { compact?: boolean }) {
   const n = roster.length;
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
   const tk = isoD(t0);
-  const start = new Date(t0); start.setDate(start.getDate() + 7 * wkOff);
+  // La semaine affichée commence toujours le lundi (semaine en cours, ou `wkOff` semaines plus tard) ;
+  // les jours déjà passés de la semaine en cours restent affichés, atténués.
+  const start = mondayOf(t0, wkOff);
   const end = new Date(start); end.setDate(end.getDate() + 6);
   const plan = S.planned || [];
   const mday = new Set([...S.tournois.map((x) => x.date), ...plan.filter((p) => p.kind === "tournoi").map((p) => p.date)]);
@@ -156,13 +158,14 @@ function Poster({ compact }: { compact?: boolean }) {
     const planned = plan.filter((p) => p.date === key).sort((a, b) => a.time.localeCompare(b.time));
     // Résultats du jour qui ne correspondent à aucun créneau planifié.
     const played = [...S.tournois, ...S.scrims].filter((x) => x.date === key && !planned.some((p) => p.opp.toLowerCase() === x.opp.toLowerCase()));
-    return { d, di, key, today: key === tk, planned, played, matches: planned.filter((p) => p.kind === "tournoi"),
+    return { d, di, key, today: key === tk, past: key < tk, planned, played, matches: planned.filter((p) => p.kind === "tournoi"),
       // Une colonne par créneau existant ; null quand le créneau n'est pas proposé ce jour-là (15h en semaine).
       slots: ALL_SLOTS.map((s) => (hasSlot(di, s.id) ? slotCount(S, roster, key, s.id) : null)) };
   });
   const resultOf = (p: Planned) => [...S.tournois, ...S.scrims].find((x) => x.date === p.date && x.opp.toLowerCase() === p.opp.toLowerCase());
   let bestSc = 0;
-  days.forEach((x) => { if (!x.matches.length) x.slots.forEach((c) => { if (c && c.sc > bestSc) bestSc = c.sc; }); });
+  // Meilleur créneau (★) : parmi les jours à venir seulement.
+  days.forEach((x) => { if (!x.matches.length && !x.past) x.slots.forEach((c) => { if (c && c.sc > bestSc) bestSc = c.sc; }); });
   let topDone = false;
   const up = (k: Planned["kind"]) => plan.filter((p) => p.kind === k && p.date >= tk && !resultOf(p))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
@@ -235,7 +238,7 @@ function Poster({ compact }: { compact?: boolean }) {
         <div className="pz-top">
           <div>
             <h2 className="pz-t">Planning</h2>
-            <div className="pz-r">7 prochains jours · {shD(start)} – {shD(end)}</div>
+            <div className="pz-r">Cette semaine · {shD(start)} – {shD(end)}</div>
           </div>
           <div className="pz-nav"><button onClick={toPlanning}>Voir le planning complet ›</button></div>
         </div>
@@ -276,7 +279,7 @@ function Poster({ compact }: { compact?: boolean }) {
       <div className="pz-top">
         <div>
           <h2 className="pz-t">Planning</h2>
-          <div className="pz-r">{wkOff ? "Semaine du " : "7 prochains jours · "}{shD(start)} – {shD(end)}</div>
+          <div className="pz-r">{wkOff === 0 ? "Cette semaine · " : wkOff === 1 ? "Semaine prochaine · " : "Semaine du "}{shD(start)} – {shD(end)}</div>
         </div>
         <div className="pz-nav">
           <button aria-label="Semaine précédente" disabled={!wkOff} onClick={() => setWk(Math.max(0, wkOff - 1))}>‹</button>
@@ -290,7 +293,7 @@ function Poster({ compact }: { compact?: boolean }) {
       <div className={`pz-g${staff.length ? " has-co" : ""}`}>
         <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Programme</span>{ALL_SLOTS.map((s) => <span key={s.id}>{s.label}</span>)}</div>
         {days.map((x) => (
-          <div key={x.key} className={`pz-row${x.today ? " today" : ""}${x.matches.length ? " match" : ""}`}>
+          <div key={x.key} className={`pz-row${x.today ? " today" : ""}${x.past ? " past" : ""}${x.matches.length ? " match" : ""}`}>
             <div className="pz-day">
               <b>{DAYS[x.di]}</b>
               <span>{x.d.getDate()}/{String(x.d.getMonth() + 1).padStart(2, "0")}{x.today && <i className="pz-live" title="Aujourd’hui" />}</span>
@@ -327,7 +330,7 @@ function Poster({ compact }: { compact?: boolean }) {
             {x.slots.map((c, si) => {
               const s = ALL_SLOTS[si];
               if (!c) return <div key={s.id} className="pz-s off" data-l={s.short} title={`Pas de créneau ${s.label} en semaine`} aria-hidden="true" />;
-              const isTop = !topDone && !x.matches.length && bestSc > 0 && c.sc === bestSc;
+              const isTop = !topDone && !x.matches.length && !x.past && bestSc > 0 && c.sc === bestSc;
               if (isTop) topDone = true;
               const id = `${x.key}-${s.id}`;
               const cls = `pz-s${n && c.ok === n ? " full" : n && c.ok + c.may === n ? " near" : ""}${isTop ? " top" : ""}${openSlot === id ? " open" : ""}`;

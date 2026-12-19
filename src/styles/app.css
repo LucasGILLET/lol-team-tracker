@@ -156,6 +156,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .pz-ev .pz-ed:hover { color: var(--fg); border-color: var(--bd); }
 .pz-ev .W { color: var(--ok); font-weight: 700; } .pz-ev .L { color: var(--ko); font-weight: 700; }
 
+/* Planning : la semaine commence le lundi ; les jours déjà passés sont atténués */
+.pz-row.past { opacity: .5; }
+.pz-row.past:hover { opacity: .85; }
+
 /* Planning : dispo du staff (coach), à part des 5 joueurs */
 .pz-p i.pz-co { margin-left: 4px; border-radius: 50%; font-size: 11px; font-weight: 800; font-style: normal; line-height: 1; box-shadow: 0 0 0 1px currentColor inset; }
 @media (min-width: 861px) { .pz-g.has-co .pz-row { grid-template-columns: 78px minmax(0,1fr) repeat(3,194px); } }
