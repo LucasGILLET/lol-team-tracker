@@ -1,6 +1,6 @@
 /** Préparation d'un scrim : lecture des liens multi op.gg, postes, méta et picks prioritaires. */
 import { bansOf } from "./draft";
-import type { TeamState } from "./types";
+import type { Player, TeamState } from "./types";
 
 export interface Rank { queue: "solo" | "flex"; tier: string; rank: string; lp: number; w: number; l: number }
 export interface ChampStat { c: string; n: number; w: number; k: number; d: number; a: number; /** Dernière partie sur ce champion (ms). */ last?: number }
@@ -269,3 +269,48 @@ export const oneTrick = (p: Profile, role?: string) => {
   const R = atRole(p, role);
   return R.games >= 10 && R.champs[0] && R.champs[0].n / R.games >= 0.5 ? R.champs[0].c : null;
 };
+
+// ------------------------------------------------------------------ préparation gardée sur l'appareil
+/** Dernière préparation (page « Préparer un adversaire »), reprise aussi par le simulateur de bans. */
+export const PREP_LAST_KEY = "prep-last";
+export interface PrepSaved {
+  at: number; opp: string; ours: string[]; theirs: string[]; region?: string; profiles: Record<string, Profile>;
+  /** Postes choisis à la main (Riot ID → poste), prioritaires sur l'effectif et sur le poste deviné. */
+  roles?: Record<string, string>;
+}
+export const loadPrepLast = (): PrepSaved | null => {
+  try { return JSON.parse(localStorage.getItem(PREP_LAST_KEY) || "null"); } catch { return null; }
+};
+
+/** Postes choisis à la main : le joueur qui avait ce poste prend l'ancien poste de l'autre. */
+export function pinRoles(ids: string[], base: string[], roles?: Record<string, string>): string[] {
+  const out = [...base];
+  ids.forEach((id, i) => {
+    const want = roles?.[id];
+    if (!want || out[i] === want) return;
+    const j = out.indexOf(want);
+    if (j >= 0) out[j] = out[i];
+    out[i] = want;
+  });
+  return out;
+}
+
+/** Un joueur d'une préparation : profil (comptes secondaires additionnés pour les nôtres), poste et picks prioritaires. */
+export interface PrepSide { id: string; p?: Profile; role: string; name: string; prio: Priority[]; player?: Player }
+
+/** Nos joueurs et les leurs, avec leur poste : l'effectif pour nous, deviné d'après ce qu'ils jouent pour eux. */
+export function prepSides(data: PrepSaved, roster: Player[], meta: MetaIndex, champByKey: (k: number) => string, champById: (c: string) => string): { us: PrepSide[]; them: PrepSide[] } {
+  const byRiot = (id: string) => roster.find((p) => p.riotId && p.riotId.toLowerCase() === id.toLowerCase());
+  const mk = (ids: string[], roles: string[]): PrepSide[] => ids.map((id, i) => {
+    const pl = byRiot(id);
+    const p = mergeProfiles([data.profiles[id], ...(pl?.alts || []).map((x) => data.profiles[x])]);
+    // Picks prioritaires au poste du joueur uniquement.
+    return { id, p, role: roles[i], name: id.split("#")[0], prio: p ? priorities(p, champByKey, meta, champById, roles[i]) : [], player: pl };
+  });
+  const guess = assignRoles(data.ours.map((id) => data.profiles[id]));
+  const ourRoles = data.ours.map((id, i) => byRiot(id)?.role || guess[i]);
+  return {
+    us: mk(data.ours, pinRoles(data.ours, ourRoles, data.roles)),
+    them: mk(data.theirs, pinRoles(data.theirs, assignRoles(data.theirs.map((id) => data.profiles[id])), data.roles)),
+  };
+}

@@ -11,23 +11,19 @@ import { loadProfiles, type Progress } from "../lib/soloq";
 import { champById, champByKey, useDD } from "../lib/dd";
 import { fd, plural, res } from "../lib/format";
 import {
-  assignRoles, atRole, mergeProfiles, buildMeta, oneTrick, parsePlayers, priorities, rankLabel, rankValue, ROLE_LIST, ROLE_OF, solo,
-  type MetaIndex, type Priority, type Profile, type ProMeta,
+  atRole, buildMeta, loadPrepLast, oneTrick, parsePlayers, prepSides, PREP_LAST_KEY, rankLabel, rankValue, ROLE_LIST, ROLE_OF, solo,
+  type MetaIndex, type PrepSaved, type PrepSide, type ProMeta,
 } from "../lib/prep";
 import { Badge } from "../components/Champ";
 import { poolOf, safeChamps } from "../lib/pool";
 import { RoleIcon } from "../components/icons";
 import type { Player } from "../lib/types";
 
-const LAST_KEY = "prep-last";
+const LAST_KEY = PREP_LAST_KEY;
 const DEPTH_KEY = "prep-depth";
 const PENDING_KEY = "prep-pending";
-interface Saved {
-  at: number; opp: string; ours: string[]; theirs: string[]; region?: string; profiles: Record<string, Profile>;
-  /** Postes choisis à la main (Riot ID → poste), prioritaires sur l'effectif et sur le poste deviné. */
-  roles?: Record<string, string>;
-}
-const loadLast = (): Saved | null => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || "null"); } catch { return null; } };
+type Saved = PrepSaved;
+const loadLast = loadPrepLast;
 
 export function Prep({ sub }: { sub?: string }) {
   useDD();
@@ -196,45 +192,19 @@ export function Prep({ sub }: { sub?: string }) {
 }
 
 // ------------------------------------------------------------------ résultat
-interface Side { id: string; p?: Profile; role: string; name: string; prio: Priority[]; player?: Player }
+type Side = PrepSide;
 
 function Result({ data, roster, meta, busy, onUpdate, onRoles, sources }: {
   data: Saved; roster: Player[]; meta: MetaIndex; busy: boolean; onUpdate: () => void; onRoles: (r: Record<string, string>) => void; sources: ReactNode;
 }) {
   const { S } = useApp();
-  const byRiot = (id: string) => roster.find((p) => p.riotId && p.riotId.toLowerCase() === id.toLowerCase());
-  const mk = (ids: string[], roles: string[]): Side[] => ids.map((id, i) => {
-    const pl = byRiot(id);
-    const p = mergeProfiles([data.profiles[id], ...(pl?.alts || []).map((x) => data.profiles[x])]);
-    // Picks prioritaires au poste du joueur uniquement.
-    return { id, p, role: roles[i], name: id.split("#")[0], prio: p ? priorities(p, champByKey, meta, champById, roles[i]) : [], player: byRiot(id) };
-  });
-  // Postes choisis à la main : le joueur qui avait ce poste prend l'ancien poste de l'autre.
-  const pinned = (ids: string[], base: string[]) => {
-    const out = [...base];
-    ids.forEach((id, i) => {
-      const want = data.roles?.[id];
-      if (!want || out[i] === want) return;
-      const j = out.indexOf(want);
-      if (j >= 0) out[j] = out[i];
-      out[i] = want;
-    });
-    return out;
-  };
+  const { us, them } = prepSides(data, roster, meta, champByKey, champById);
   const setRole = (side: Side[], x: Side, role: string) => {
     const o = { ...(data.roles || {}), [x.id]: role };
     const y = side.find((v) => v.role === role && v.id !== x.id);
     if (y) o[y.id] = x.role;
     onRoles(o);
   };
-  // Nos postes : ceux de l'effectif ; les leurs : déduits de ce qu'ils jouent.
-  const ourRoles = (() => {
-    const known = data.ours.map((id) => byRiot(id)?.role);
-    const guess = assignRoles(data.ours.map((id) => data.profiles[id]));
-    return data.ours.map((_, i) => known[i] || guess[i]);
-  })();
-  const us = mk(data.ours, pinned(data.ours, ourRoles));
-  const them = mk(data.theirs, pinned(data.theirs, assignRoles(data.theirs.map((id) => data.profiles[id]))));
   const rows = ROLE_LIST.map((r) => ({ r, a: us.find((x) => x.role === r), b: them.find((x) => x.role === r) }));
   const extra = [...us.filter((x) => !ROLE_LIST.includes(x.role)), ...them.filter((x) => !ROLE_LIST.includes(x.role))];
   const past = data.opp ? [...S.scrims, ...S.tournois].filter((s) => s.opp.trim().toLowerCase() === data.opp.toLowerCase()).sort((a, b) => b.date.localeCompare(a.date)) : [];

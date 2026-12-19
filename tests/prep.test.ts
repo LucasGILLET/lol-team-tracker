@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignRoles, oneTrick, parsePlayers, priorities, rankLabel, rankValue, type Profile } from "../src/lib/prep";
+import { assignRoles, oneTrick, parsePlayers, pinRoles, priorities, rankLabel, rankValue, type Profile } from "../src/lib/prep";
 
 const prof = (o: Partial<Profile>): Profile => ({
   riotId: "A#1", found: true, ranks: [], games: 0, wins: 0, roles: {}, champs: [], mastery: [], form: [], lastAt: 0, ...o,
@@ -133,5 +133,12 @@ describe("plusieurs comptes", () => {
     expect(m.roleChamps!.UTILITY[0]).toMatchObject({ c: "Lulu", n: 11, w: 8, last: 200 });
     expect(m.mastery[0]).toMatchObject({ id: 117, pts: 150, lvl: 12 });
     expect(mergeProfiles([main, { ...alt, found: false }])).toBe(main);
+  });
+});
+
+describe("pinRoles", () => {
+  it("échange les postes quand un poste est choisi à la main", () => {
+    expect(pinRoles(["a", "b", "c"], ["Top", "Mid", "ADC"], { a: "Mid" })).toEqual(["Mid", "Top", "ADC"]);
+    expect(pinRoles(["a", "b"], ["Top", "Mid"], {})).toEqual(["Top", "Mid"]);
   });
 });
