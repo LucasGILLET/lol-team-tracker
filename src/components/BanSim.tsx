@@ -23,6 +23,11 @@ import { PoolCard, useProMeta } from "./Pool";
 const MAX_BANS = 5; // bans en un clic : les 5 premiers de chaque liste
 const MODE_KEY = "bansim-mode";
 type Mode = "pool" | "soloq";
+const BANS_KEY = "bansim-bans", PICKS_KEY = "bansim-picks";
+/** Liste gardée sur l'appareil (stockage du navigateur) : on la retrouve en changeant d'onglet ou en rechargeant. */
+const readList = (k: string): string[] => {
+  try { const v = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
+};
 const same = (a: string, b: string) => metaKey(a) === metaKey(b);
 const has = (l: string[], c: string) => l.some((x) => same(x, c));
 
@@ -74,10 +79,12 @@ export function BanSim() {
       why: pro ? `Les plus bannis en pro (${pro.games} games récentes)` : pro === null ? "Méta pro indisponible" : "Lecture de la méta pro…" },
   ];
 
-  // Tous les bans ensemble, quel que soit le camp : en fearless il y en a vite plus de 10. Au départ : aucun.
-  const [bans, setBans] = useState<string[]>([]);
+  // Tous les bans ensemble, quel que soit le camp : en fearless il y en a vite plus de 10. Gardés sur l'appareil jusqu'à « Vider ».
+  const [bans, setBans] = useState<string[]>(() => readList(BANS_KEY));
   const isBanned = (c: string) => has(bans, c);
-  const [picks, setPicks] = useState<string[]>([]);
+  const [picks, setPicks] = useState<string[]>(() => readList(PICKS_KEY));
+  useEffect(() => { try { localStorage.setItem(BANS_KEY, JSON.stringify(bans)); } catch { /* stockage indisponible */ } }, [bans]);
+  useEffect(() => { try { localStorage.setItem(PICKS_KEY, JSON.stringify(picks)); } catch { /* stockage indisponible */ } }, [picks]);
   const isPicked = (c: string) => has(picks, c);
   // Mises à jour à partir de la liste la plus récente (plusieurs clics rapides s'additionnent).
   const ban = (c: string) => {
