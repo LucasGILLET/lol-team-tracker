@@ -26,6 +26,16 @@ beforeAll(async () => {
   cookie = r.set!.split(";")[0];
 });
 
+/** Crée un compte (joueur ou coach) par invitation et renvoie son cookie de session. */
+async function member(role: "player" | "coach", email: string, playerId?: string) {
+  const inv = await call("POST", "/api/invites", { role, playerId: playerId ?? null });
+  const r = await call("POST", `/api/invites/${inv.data.token}/accept`, { name: email.split("@")[0], email, password: "motdepasse-test" });
+  expect(r.status).toBeLessThan(300);
+  const l = await call("POST", "/api/login", { email, password: "motdepasse-test" });
+  return l.set!.split(";")[0];
+}
+async function as<T>(c: string, f: () => Promise<T>) { const saved = cookie; cookie = c; try { return await f(); } finally { cookie = saved; } }
+
 describe("accès", () => {
   it("refuse les données sans connexion", async () => {
     const saved = cookie; cookie = "";
@@ -182,18 +192,42 @@ describe("disponibilités", () => {
     const rows = await d.query<{ slot: string }>("select slot from availability where player_id = $1", [pid]);
     expect(rows.map((x) => x.slot)).toEqual(["0-2100"]);
   });
+  it("garde les dispos du staff à part, chacun ne modifiant que les siennes", async () => {
+    const st0 = (await call("GET", "/api/state")).data;
+    const admin = st0.staff.find((m: { name: string }) => m.name === "Admin");
+    expect(admin).toBeTruthy();
+    const pid = st0.players[2].id;
+    const coachC = await member("coach", "coach-dispos@test.local");
+    const playerC = await member("player", "joueur-dispos@test.local", pid);
+    const st = (await call("GET", "/api/state")).data;
+    const coach = st.staff.find((m: { name: string }) => m.name === "coach-dispos");
+    expect(coach).toMatchObject({ role: "coach" });
+    // Un compte lié à un joueur n'est pas du staff.
+    expect(st.staff.some((m: { name: string }) => m.name === "joueur-dispos")).toBe(false);
+    // Le coach renseigne les siennes ; l'admin aussi celles du coach (même règle que pour les joueurs).
+    expect((await as(coachC, () => call("PUT", "/api/avail", { memberId: coach.id, slot: "1-2030", status: 1 }))).status).toBe(200);
+    expect((await call("PUT", "/api/avail", { memberId: coach.id, slot: "2026-12-19-1500", status: 3 })).status).toBe(200);
+    // Un joueur ne touche pas à celles du staff
+    expect((await as(playerC, () => call("PUT", "/api/avail", { memberId: coach.id, slot: "1-2030", status: 3 }))).status).toBe(403);
+    // Validation : créneau inconnu, ni joueur ni membre, les deux à la fois, id invalide, membre inconnu, compte lié à un joueur
+    expect((await call("PUT", "/api/avail", { memberId: coach.id, slot: "1-1500", status: 1 })).status).toBe(400);
+    expect((await call("PUT", "/api/avail", { slot: "1-2030", status: 1 })).status).toBe(400);
+    expect((await call("PUT", "/api/avail", { playerId: pid, memberId: coach.id, slot: "1-2030", status: 1 })).status).toBe(400);
+    expect((await call("PUT", "/api/avail", { memberId: "pas-un-uuid", slot: "1-2030", status: 1 })).status).toBe(400);
+    expect((await call("PUT", "/api/avail", { memberId: "00000000-0000-4000-8000-000000000000", slot: "1-2030", status: 1 })).status).toBe(404);
+    const linked = (await call("GET", "/api/members")).data.members.find((m: { name: string }) => m.name === "joueur-dispos");
+    expect((await call("PUT", "/api/avail", { memberId: linked.id, slot: "1-2030", status: 1 })).status).toBe(400);
+    const st2 = (await call("GET", "/api/state")).data;
+    expect(st2.staffAvail[coach.id]).toEqual({ "1-2030": 1, "2026-12-19-1500": 3 });
+    // Les dispos du staff ne se mélangent pas à celles des joueurs.
+    expect(st2.avail[coach.id]).toBeUndefined();
+    // Statut 0 : la case est vidée
+    expect((await as(coachC, () => call("PUT", "/api/avail", { memberId: coach.id, slot: "1-2030", status: 0 }))).status).toBe(200);
+    expect((await call("GET", "/api/state")).data.staffAvail[coach.id]).toEqual({ "2026-12-19-1500": 3 });
+  });
 });
 
 describe("notes", () => {
-  /** Crée un compte (joueur ou coach) par invitation et renvoie son cookie de session. */
-  async function member(role: "player" | "coach", email: string, playerId?: string) {
-    const inv = await call("POST", "/api/invites", { role, playerId: playerId ?? null });
-    const r = await call("POST", `/api/invites/${inv.data.token}/accept`, { name: email.split("@")[0], email, password: "motdepasse-test" });
-    expect(r.status).toBeLessThan(300);
-    const l = await call("POST", "/api/login", { email, password: "motdepasse-test" });
-    return l.set!.split(";")[0];
-  }
-  async function as<T>(c: string, f: () => Promise<T>) { const saved = cookie; cookie = c; try { return await f(); } finally { cookie = saved; } }
   const bodies = async () => ((await call("GET", "/api/notes")).data.notes as { body: string }[]).map((n) => n.body).sort();
 
   it("ne montre à chacun que ce qu'il a le droit de voir", async () => {

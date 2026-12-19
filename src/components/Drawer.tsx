@@ -11,7 +11,7 @@ import { EventsEditor, fromExtras, PlayerExtrasEditor, toExtras, type Extras } f
 import { RoleIcon } from "./icons";
 import { LogoField } from "./TeamLogo";
 import { useInstall } from "../lib/install";
-import { availAt, dayKey, mondayOf, slotsOn, tplKey, weekDates } from "../lib/avail";
+import { availAt, availOf, dayKey, mondayOf, slotsOn, tplKey, weekDates } from "../lib/avail";
 import { ALL_SLOTS, hasSlot } from "../lib/slots";
 
 const ST = ["—", "✓", "~", "✗"];
@@ -384,23 +384,30 @@ function DisposForm() {
   const { S, roster, me, can, patchState, toast } = useApp();
   const mine = roster.find((p) => p.id === me.playerId);
   const staff = can("coach");
-  const [pick, setCurP] = useState(mine?.id || roster[0]?.id || "");
+  // Membres du staff (coachs, admins sans joueur lié) : leurs dispos sont enregistrées sur leur compte.
+  const staffList = S.staff || [];
+  const meStaff = staffList.find((m) => m.id === me.id);
+  const [pick, setCurP] = useState(mine?.id || meStaff?.id || roster[0]?.id || "");
   // Semaine affichée : 0 = semaine en cours ; null = la semaine type (valeurs par défaut de toutes les semaines)
   const [wk, setWk] = useState<number | null>(0);
   const [busy, setBusy] = useState(false);
   // Un joueur ne voit et ne modifie ici que ses propres dispos (celles des autres sont dans le Planning).
   const curP = staff ? pick : mine?.id || "";
-  const a = S.avail[curP] || {};
+  const isSt = staffList.some((m) => m.id === curP);
+  const a = availOf(S, curP);
   const mon = mondayOf(new Date(), wk || 0);
   const dates = weekDates(mon);
   const today = isoD(new Date());
 
+  const set = (k: string, v: number) => patchState((s) => isSt
+    ? { ...s, staffAvail: { ...s.staffAvail, [curP]: { ...(s.staffAvail?.[curP] || {}), [k]: v } } }
+    : { ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: v } } });
   const put = async (k: string, v: number, prev: number) => {
-    patchState((s) => ({ ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: v } } }));
-    try { await api("PUT", "/api/avail", { playerId: curP, slot: k, status: v }); }
+    set(k, v);
+    try { await api("PUT", "/api/avail", { ...(isSt ? { memberId: curP } : { playerId: curP }), slot: k, status: v }); }
     catch (e) {
       toast((e as Error).message, "err");
-      patchState((s) => ({ ...s, avail: { ...s.avail, [curP]: { ...(s.avail[curP] || {}), [k]: prev } } }));
+      set(k, prev);
     }
   };
   // Semaine type : vide → dispo → peut-être → indispo → vide.
@@ -425,7 +432,7 @@ function DisposForm() {
     setBusy(false);
   };
 
-  if (!roster.length) return <p className="mut">Aucun joueur dans l’équipe.</p>;
+  if (!roster.length && !staffList.length) return <p className="mut">Aucun joueur dans l’équipe.</p>;
   if (!staff && !mine) {
     return <p className="mut">Ton compte n’est lié à aucun joueur du roster : demande à un admin de le faire (Admin → Membres → Joueur lié) pour renseigner tes dispos.</p>;
   }
@@ -435,9 +442,16 @@ function DisposForm() {
     <>
       {staff ? (
         <div className="row">
-          <b>Joueur</b>
+          <b>{isSt ? "Staff" : "Joueur"}</b>
           <select value={curP} onChange={(e) => setCurP(e.target.value)}>
-            {roster.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role}){p.id === me.playerId ? " — moi" : ""}</option>)}
+            <optgroup label="Joueurs">
+              {roster.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role}){p.id === me.playerId ? " — moi" : ""}</option>)}
+            </optgroup>
+            {staffList.length > 0 && (
+              <optgroup label="Staff (hors du compte des joueurs)">
+                {staffList.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.role === "admin" ? "admin" : "coach"}){m.id === me.id ? " — moi" : ""}</option>)}
+              </optgroup>
+            )}
           </select>
         </div>
       ) : (

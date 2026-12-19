@@ -111,6 +111,16 @@ async function loadState() {
   // Les anciennes clés (créneaux numérotés 0 à 2, d'autres horaires) ne sont pas envoyées ; elles sont effacées
   // à la prochaine modification des dispos du joueur.
   av.forEach((r) => { if (isAvailKey(r.slot)) (avail[r.player_id] ||= {})[r.slot] = r.status; });
+  // Staff (coachs et admins sans joueur lié) et leurs dispos, même format que celles des joueurs.
+  const staff = await q<{ id: string; name: string; role: string }>(
+    `select id, name, role from members where role in ('coach', 'admin') and player_id is null order by created_at`);
+  const sav = await q<{ member_id: string; slot: string; status: number }>(
+    `select member_id, slot, status from staff_availability
+     where slot not like '____-__-__-%' or slot >= to_char(now() - interval '14 days', 'YYYY-MM-DD')`);
+  const staffAvail: Record<string, Record<string, number>> = {};
+  // Un compte passé joueur (ou lié à un joueur) garde ses dispos de staff en base, mais elles ne sont plus envoyées.
+  const isStaff = new Set(staff.map((m) => m.id));
+  sav.forEach((r) => { if (isStaff.has(r.member_id) && isAvailKey(r.slot)) (staffAvail[r.member_id] ||= {})[r.slot] = r.status; });
   // Planifiés : à venir et des 30 derniers jours (pour relier un résultat à son créneau).
   const planned = await q<Record<string, string | number>>(
     `select id, kind, date, time, opp, opgg, fmt, comp, phase, notes, goal from planned
@@ -133,6 +143,8 @@ async function loadState() {
       alts: p.alts || [], ...(p.icon != null ? { icon: p.icon } : {}),
     })),
     avail,
+    staff,
+    staffAvail,
     scrims: shaped.filter((s) => s.kind === "scrim"),
     tournois: shaped.filter((s) => s.kind === "tournoi"),
     planned,
@@ -677,23 +689,39 @@ route("DELETE", "/api/planned/:id", "coach", async ({ p }) => {
 
 route("PUT", "/api/avail", "player", async ({ req, me }) => {
   const c = await body(req, z.object({
-    playerId: z.string().max(40),
+    // Un joueur du roster (playerId) ou un membre du staff (memberId), l'un ou l'autre
+    playerId: z.string().max(40).optional(),
+    memberId: z.string().uuid().optional(),
     // « jour-créneau » pour la semaine type, « AAAA-MM-JJ-créneau » pour une date précise ; créneau proposé ce jour-là
     slot: z.string().max(20).refine(isAvailKey, "Créneau inconnu pour ce jour."),
     status: z.number().int().min(0).max(3),
-  }));
-  if (!atLeast(me, "coach") && me.player_id !== c.playerId) {
+  }).refine((x) => (x.playerId == null) !== (x.memberId == null), "Indique un joueur ou un membre du staff."));
+  const d = await db();
+  if (c.memberId) {
+    // Même règle que pour les joueurs : chacun les siennes, le staff celles de tous.
+    if (!atLeast(me, "coach") && me.id !== c.memberId) throw new HttpError(403, "Tu ne peux modifier que tes propres disponibilités.");
+    const [m] = await d.query<{ ok: boolean }>(
+      "select role in ('coach', 'admin') and player_id is null as ok from members where id = $1", [c.memberId]);
+    if (!m) throw new HttpError(404, "Membre introuvable.");
+    if (!m.ok) throw new HttpError(400, "Ce compte est lié à un joueur : ses dispos sont celles du joueur.");
+    if (c.status === 0) await d.query("delete from staff_availability where member_id = $1 and slot = $2", [c.memberId, c.slot]);
+    else await d.query(
+      `insert into staff_availability (member_id, slot, status) values ($1,$2,$3)
+       on conflict (member_id, slot) do update set status = $3`, [c.memberId, c.slot, c.status]);
+    return json({ ok: true });
+  }
+  const pid = c.playerId!;
+  if (!atLeast(me, "coach") && me.player_id !== pid) {
     throw new HttpError(403, "Tu ne peux modifier que tes propres disponibilités.");
   }
-  const d = await db();
   // Anciennes clés du joueur (créneaux d'avant, plus proposés) : effacées, elles ne correspondent à aucun horaire actuel.
-  const stale = (await d.query<{ slot: string }>("select slot from availability where player_id = $1", [c.playerId]))
+  const stale = (await d.query<{ slot: string }>("select slot from availability where player_id = $1", [pid]))
     .map((r) => r.slot).filter((k) => !isAvailKey(k));
-  if (stale.length) await d.query("delete from availability where player_id = $1 and slot in (select jsonb_array_elements_text($2::jsonb))", [c.playerId, JSON.stringify(stale)]);
-  if (c.status === 0) await d.query("delete from availability where player_id = $1 and slot = $2", [c.playerId, c.slot]);
+  if (stale.length) await d.query("delete from availability where player_id = $1 and slot in (select jsonb_array_elements_text($2::jsonb))", [pid, JSON.stringify(stale)]);
+  if (c.status === 0) await d.query("delete from availability where player_id = $1 and slot = $2", [pid, c.slot]);
   else await d.query(
     `insert into availability (player_id, slot, status) values ($1,$2,$3)
-     on conflict (player_id, slot) do update set status = $3`, [c.playerId, c.slot, c.status]);
+     on conflict (player_id, slot) do update set status = $3`, [pid, c.slot, c.status]);
   return json({ ok: true });
 });
 
@@ -850,7 +878,7 @@ route("DELETE", "/api/invites/:token", "admin", async ({ p }) => {
 });
 
 // --- sauvegarde complète (admin) : toutes les données de l'équipe, sans les comptes ni les mots de passe
-const BACKUP_TABLES = ["players", "series", "games", "planned", "availability", "objectives", "champ_goals"] as const;
+const BACKUP_TABLES = ["players", "series", "games", "planned", "availability", "staff_availability", "objectives", "champ_goals"] as const;
 route("GET", "/api/backup", "admin", async () => {
   const d = await db();
   const [team] = await d.query("select name, region, logo, logo_v, form_cfg from team where id = 1");
@@ -875,6 +903,8 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
       games: z.array(z.record(z.unknown())).max(20000),
       planned: z.array(z.record(z.unknown())).max(5000),
       availability: z.array(z.record(z.unknown())).max(50000),
+      // Absent des sauvegardes faites avant les dispos du staff.
+      staff_availability: z.array(z.record(z.unknown())).max(50000).optional(),
       // Absent des sauvegardes faites avant l'espace coach.
       objectives: z.array(z.record(z.unknown())).max(5000).default([]),
       champ_goals: z.array(z.record(z.unknown())).max(5000).default([]),
@@ -888,6 +918,8 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
     ["update team set name = $1, region = coalesce($2, region), logo = coalesce($3, logo), logo_v = coalesce($4, logo_v) + 1, form_cfg = coalesce($5::jsonb, form_cfg) where id = 1",
       [c.team.name, c.team.region ?? null, c.team.logo ?? null, c.team.logo_v ?? null, c.team.form_cfg ? JSON.stringify(c.team.form_cfg) : null]],
     ["delete from availability", []],
+    // Une sauvegarde d'avant les dispos du staff n'y touche pas.
+    ...(t.staff_availability ? [["delete from staff_availability", []] as Stmt] : []),
     ["delete from games", []],
     ["delete from series", []],
     ["delete from planned", []],
@@ -912,6 +944,9 @@ route("POST", "/api/backup/restore", "admin", async ({ req }) => {
       from jsonb_populate_recordset(null::notes, $1::jsonb) x where x.vis <> 'private' on conflict (id) do nothing`, [j(t.notes)]] as Stmt] : []),
     [`insert into availability select a.* from jsonb_populate_recordset(null::availability, $1::jsonb) a
       where exists (select 1 from players p where p.id = a.player_id)`, [j(t.availability.filter((r) => isAvailKey(String(r.slot))))]],
+    // Les comptes ne sont pas dans la sauvegarde : seules les dispos des comptes qui existent sur ce site sont reprises.
+    ...(t.staff_availability ? [[`insert into staff_availability select a.* from jsonb_populate_recordset(null::staff_availability, $1::jsonb) a
+      where exists (select 1 from members m where m.id = a.member_id)`, [j(t.staff_availability.filter((r) => isAvailKey(String(r.slot))))]] as Stmt] : []),
   ];
   await (await db()).tx(st);
   return json({ series: t.series.length, games: t.games.length });

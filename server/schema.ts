@@ -228,4 +228,13 @@ create table if not exists availability (
   status    int  not null,
   primary key (player_id, slot)
 );
+
+-- Dispos du staff (coachs et admins sans joueur lié) : mêmes clés et statuts que celles des joueurs,
+-- rattachées au compte (effacées avec lui). Affichées à part dans le planning, hors du compte des joueurs.
+create table if not exists staff_availability (
+  member_id uuid not null references members(id) on delete cascade,
+  slot      text not null,
+  status    int  not null,
+  primary key (member_id, slot)
+);
 `;

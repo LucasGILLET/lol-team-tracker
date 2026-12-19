@@ -9,7 +9,7 @@ import { Badge } from "../components/Champ";
 import { RoleIcon } from "../components/icons";
 import { MultiOpgg } from "../components/MultiOpgg";
 import { Carousel } from "../components/Carousel";
-import { bestSlot, dowOf, hasAvailSoon, slotCount } from "../lib/avail";
+import { bestSlot, dowOf, hasAvailSoon, slotCount, staffAt } from "../lib/avail";
 import { ALL_SLOTS, hasSlot } from "../lib/slots";
 import { TeamLogo } from "../components/TeamLogo";
 import { EmptyScrims } from "./SeriesList";
@@ -171,8 +171,13 @@ function Poster({ compact }: { compact?: boolean }) {
     const x = Math.round((+new Date(k + "T00:00:00") - +t0) / 864e5);
     return x <= 0 ? "Aujourd’hui" : x === 1 ? "Demain" : `Dans ${x} jours`;
   };
-  // Créneau conseillé pour un scrim sur 14 jours, hors jours de match.
+  // Créneau conseillé pour un scrim sur 14 jours, hors jours de match (calculé sur les joueurs seulement).
   const sug = bestSlot(S, roster, 14, mday, t0);
+  // Staff (coachs) : affiché à part, ne compte ni dans le x/5 ni dans le créneau conseillé.
+  const staff = S.staff || [];
+  const stLbl = (x: { m: { name: string }; v: number }) => (staff.length > 1 ? x.m.name : "Coach") + " " + ["?", "dispo", "peut-être", "indispo"][x.v];
+  const stTitle = (l: { m: { name: string }; v: number }[]) => l.map((x) => `${x.m.name} (staff) : ${AVT[x.v]}`).join("\n");
+  const sugSt = sug ? staffAt(S, sug.date, sug.slot.id) : [];
   const hasAv = roster.some((p) => hasAvailSoon(S, p.id, 14));
   const style = (c: string) => ({ "--c": c } as React.CSSProperties);
   const evC = (lbl: string, col: string, e: Planned, sub: string) => (
@@ -198,6 +203,7 @@ function Poster({ compact }: { compact?: boolean }) {
         <div className="pz-c" style={style(sug.c.ok === n ? "var(--ok)" : "var(--may)")}>
           <span>Créneau conseillé</span><b>{DAYS[dowOf(sug.date)]} {sug.slot.label}</b>
           <small>{sug.c.ok}/{n} dispos{sug.c.may ? ` · ${sug.c.may} peut-être` : ""}</small>
+          {sugSt.length > 0 && <small className="pz-co-s" title={stTitle(sugSt)}>{sugSt.map((x) => <span key={x.m.id} className={AVN[x.v]}>{stLbl(x)}</span>)}</small>}
           <em>{rel(sug.date)} · {fd(sug.date)}</em>
         </div>
       ) : (
@@ -218,9 +224,12 @@ function Poster({ compact }: { compact?: boolean }) {
     // Rappel des dispos : les miennes si mon compte est lié à un joueur, sinon (coach) celles qui manquent dans l'équipe
     // « Sans dispos » = rien de renseigné pour les 7 prochains jours (semaine type comprise)
     const empty = (pid: string) => !hasAvailSoon(S, pid, 7);
-    const mine = me.playerId && roster.some((p) => p.id === me.playerId) ? me.playerId : null;
-    const missing = mine ? [] : roster.filter((p) => empty(p.id));
-    const remind = mine ? empty(mine) : can("coach") && missing.length > 0;
+    // Membre du staff : ses propres dispos (sur son compte) en plus de celles qui manquent aux joueurs.
+    const mine = me.playerId && roster.some((p) => p.id === me.playerId) ? me.playerId
+      : staff.some((m) => m.id === me.id) ? me.id : null;
+    const missing = (mine && mine === me.playerId) || !can("coach") ? [] : roster.filter((p) => empty(p.id));
+    const meEmpty = !!mine && empty(mine);
+    const remind = meEmpty || (can("coach") && missing.length > 0);
     return (
       <>
         <div className="pz-top">
@@ -237,9 +246,11 @@ function Poster({ compact }: { compact?: boolean }) {
           {remind && (
             <div className="pz-c pz-rem" style={style("var(--ko)")}>
               <span>Rappel</span>
-              <b>{mine ? "Tu n’as pas rempli tes dispos" : `${plural(missing.length, "joueur")} sans dispos`}</b>
-              <small>{mine ? "Indique quand tu peux jouer pour qu’on trouve les créneaux." : missing.map((p) => p.name).join(", ")}</small>
-              <button className="lnk" onClick={() => openDr("dispos")}>{mine ? "Remplir mes dispos" : "Modifier les dispos"}</button>
+              <b>{meEmpty ? "Tu n’as pas rempli tes dispos" : `${plural(missing.length, "joueur")} sans dispos`}</b>
+              <small>{meEmpty
+                ? (missing.length ? `Toi, et ${plural(missing.length, "joueur")} : ${missing.map((p) => p.name).join(", ")}` : "Indique quand tu peux jouer pour qu’on trouve les créneaux.")
+                : missing.map((p) => p.name).join(", ")}</small>
+              <button className="lnk" onClick={() => openDr("dispos")}>{meEmpty ? "Remplir mes dispos" : "Modifier les dispos"}</button>
             </div>
           )}
         </div>
@@ -276,7 +287,7 @@ function Poster({ compact }: { compact?: boolean }) {
       </div>
       {cards}
       {!hasAv && <p className="pz-hint">Renseigne les disponibilités de chacun avec « Modifier les dispos » pour voir les créneaux d’entraînement.</p>}
-      <div className="pz-g">
+      <div className={`pz-g${staff.length ? " has-co" : ""}`}>
         <div className="pz-row pz-hd"><span>Jour</span><span style={{ textAlign: "left" }}>Programme</span>{ALL_SLOTS.map((s) => <span key={s.id}>{s.label}</span>)}</div>
         {days.map((x) => (
           <div key={x.key} className={`pz-row${x.today ? " today" : ""}${x.matches.length ? " match" : ""}`}>
@@ -320,11 +331,14 @@ function Poster({ compact }: { compact?: boolean }) {
               if (isTop) topDone = true;
               const id = `${x.key}-${s.id}`;
               const cls = `pz-s${n && c.ok === n ? " full" : n && c.ok + c.may === n ? " near" : ""}${isTop ? " top" : ""}${openSlot === id ? " open" : ""}`;
+              const st = staffAt(S, x.key, s.id);
               return (
-                <div key={s.id} className={cls} data-l={s.short} title={`${c.ok}/${n} dispos${c.may ? `, ${c.may} peut-être` : ""}`}
+                <div key={s.id} className={cls} data-l={s.short}
+                  title={`${c.ok}/${n} dispos${c.may ? `, ${c.may} peut-être` : ""}${st.length ? "\n" + stTitle(st) : ""}`}
                   onClick={() => setOpenSlot(openSlot === id ? "" : id)}>
                   <span className="pz-p">
                     {roster.map((p, j) => <i key={p.id} className={AVN[c.v[j]]} title={`${p.name} : ${AVT[c.v[j]]}`}><RoleIcon role={p.role} /></i>)}
+                    {st.map((y) => <i key={y.m.id} className={`pz-co ${AVN[y.v]}`} title={`${y.m.name} (staff) : ${AVT[y.v]}`}>{staff.length > 1 ? y.m.name.slice(0, 1).toUpperCase() : "C"}</i>)}
                   </span>
                   <b>{c.ok}/{n}</b>
                 </div>
@@ -335,6 +349,7 @@ function Poster({ compact }: { compact?: boolean }) {
       </div>
       <div className="pz-lg">
         <span><i className="ok" />dispo</span><span><i className="may" />peut-être</span><span><i className="ko" />indispo</span><span><i className="unk" />non renseigné</span>
+        {staff.length > 0 && <span><i className="pz-co-lg">C</i>{staff.length > 1 ? "staff (initiale)" : "coach"}, hors du compte des joueurs</span>}
         <span style={{ color: "var(--may)" }}>★ meilleur créneau</span>
       </div>
     </>

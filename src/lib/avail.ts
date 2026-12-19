@@ -16,9 +16,12 @@ export const dowOf = (date: string) => (new Date(date + "T00:00:00").getDay() + 
 /** Créneaux proposés à une date AAAA-MM-JJ. */
 export const slotsOn = (date: string) => slotsFor(dowOf(date));
 
-/** Statut effectif d'un joueur pour une date et un créneau, et sa provenance. */
+/** Dispos enregistrées d'un joueur (id de joueur) ou d'un membre du staff (id de compte). */
+export const availOf = (S: TeamState, id: string): Record<string, number> => S.avail[id] || S.staffAvail?.[id] || {};
+
+/** Statut effectif d'un joueur (ou d'un membre du staff) pour une date et un créneau, et sa provenance. */
 export function availAt(S: TeamState, pid: string, date: string, sid: string): { v: number; own: boolean } {
-  const a = S.avail[pid] || {};
+  const a = availOf(S, pid);
   const d = a[dayKey(date, sid)];
   if (d) return { v: d, own: true };
   return { v: a[tplKey(dowOf(date), sid)] || 0, own: false };
@@ -44,6 +47,10 @@ function nextDates(days: number, from = new Date()): string[] {
 export function hasAvailSoon(S: TeamState, pid: string, days = 7, from = new Date()): boolean {
   return nextDates(days, from).some((k) => slotsOn(k).some((s) => availAt(S, pid, k, s.id).v));
 }
+
+/** Statut de chaque membre du staff sur un créneau (à part : il ne compte pas dans les dispos des joueurs). */
+export const staffAt = (S: TeamState, date: string, sid: string) =>
+  (S.staff || []).map((m) => ({ m, v: availAt(S, m.id, date, sid).v }));
 
 /** Qui est dispo sur un créneau à une date : statut de chaque joueur, nombre de dispos, de peut-être, et score (peut-être = ½). */
 export function slotCount(S: TeamState, roster: Player[], date: string, sid: string) {

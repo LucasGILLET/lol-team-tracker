@@ -156,6 +156,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .pz-ev .pz-ed:hover { color: var(--fg); border-color: var(--bd); }
 .pz-ev .W { color: var(--ok); font-weight: 700; } .pz-ev .L { color: var(--ko); font-weight: 700; }
 
+/* Planning : dispo du staff (coach), à part des 5 joueurs */
+.pz-p i.pz-co { margin-left: 4px; border-radius: 50%; font-size: 11px; font-weight: 800; font-style: normal; line-height: 1; box-shadow: 0 0 0 1px currentColor inset; }
+@media (min-width: 861px) { .pz-g.has-co .pz-row { grid-template-columns: 78px minmax(0,1fr) repeat(3,194px); } }
+.pz-lg i.pz-co-lg { width: 14px; height: 14px; display: inline-grid; place-items: center; border-radius: 50%; font-size: 9px; font-weight: 800; font-style: normal; box-shadow: 0 0 0 1px currentColor inset; color: var(--mut); }
+.pz-c small.pz-co-s { display: flex; gap: 8px; margin-top: 2px; }
+.pz-co-s .ok { color: var(--ok); } .pz-co-s .may { color: var(--may); } .pz-co-s .ko { color: var(--ko); }
+
 /* Bandeau d'équipe : 2 encadrés (Scrims, Tournois) depuis le retrait du KDA équipe */
 .h2-ks { grid-template-columns: repeat(2, minmax(118px, 1fr)); flex: .9; }
 @media (max-width: 760px) { .h2-ks { grid-template-columns: repeat(2, 1fr); } }

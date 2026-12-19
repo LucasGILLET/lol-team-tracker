@@ -183,6 +183,10 @@ export interface TeamState {
   logo?: number;
   players: Player[];
   avail: Record<string, Record<string, number>>;
+  /** Staff (coachs et admins sans joueur lié) : leurs dispos sont à part, hors du compte des joueurs. */
+  staff?: StaffMember[];
+  /** Dispos du staff par id de compte, même format que `avail`. */
+  staffAvail?: Record<string, Record<string, number>>;
   scrims: Series[];
   tournois: Series[];
   planned: Planned[];
@@ -192,6 +196,13 @@ export interface TeamState {
 }
 
 export type MemberRole = "player" | "coach" | "admin";
+
+export interface StaffMember {
+  /** Id du compte */
+  id: string;
+  name: string;
+  role: MemberRole;
+}
 
 export interface Me {
   id: string;
