@@ -1,6 +1,6 @@
 /**
  * Prépa › Nos joueurs (coach et admin) : pour chaque joueur, sa semaine en partie classée (games, winrate, LP,
- * champions, postes), l'évolution de ses stats en scrim et son placement sur la carte.
+ * champions, postes), sa tier list (et celle voulue par le coach), l'évolution de ses stats en scrim et son placement sur la carte.
  */
 import { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../lib/ctx";
@@ -16,6 +16,7 @@ import { Badge } from "../../components/Champ";
 import { TrendCard } from "../../components/Trend";
 import { PlacementCard } from "../../components/Placement";
 import { ChampWeekBoard } from "../../components/ChampGoals";
+import { PoolTabs } from "../../components/Pool";
 
 const Q_NAME: Record<number, string> = { 420: "Solo/Duo", 440: "Flex" };
 
@@ -34,6 +35,7 @@ export function PrepPlayers({ initial }: { initial?: string }) {
       </div>
       <div key={pl.id}>
         <WeekCard ids={pl.riotId ? [pl.riotId, ...(pl.alts || [])] : []} name={pl.name} />
+        <PoolTabs pid={pl.id} />
         <PlayerScrims pid={pl.id} />
       </div>
     </>
