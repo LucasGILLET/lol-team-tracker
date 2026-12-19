@@ -777,6 +777,9 @@ button.mog.mog-0 { border-radius: 4px; padding: 5px 13px; font-size: 13px; font-
 .avt th small { display: block; color: var(--mut); font-size: 11px; font-weight: 500; }
 .avt th.td { color: var(--ac); }
 .avt th.td small { color: var(--ac); }
+/* Dispo en vert, peut-être en jaune (indispo en rouge : v60.css). */
+.cell.s1 { background: var(--ok); color: var(--on-ok); border-color: var(--ok); }
+.cell.s2 { background: var(--may); color: var(--on-may); border-color: var(--may); }
 .cell.inh { opacity: .45; border-style: dashed; }
 .cell.inh.s0 { opacity: .6; }
 .cell:disabled { opacity: .25; cursor: not-allowed; }
