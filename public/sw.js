@@ -4,7 +4,7 @@
  *   pour que l'app s'ouvre même sans connexion.
  * - Fichiers de l'app (/assets/…, noms avec empreinte, donc immuables) : servis depuis le cache.
  * - Icônes et manifeste : cache, rafraîchi en arrière-plan.
- * - Images Data Dragon (champions, items, sorts, runes) : gardées sur l'appareil (Riot n'envoie pas de durée de cache).
+ * - Images Data Dragon (champions, items, sorts, runes) et icônes d'objectifs CommunityDragon : gardées sur l'appareil.
  * - Les données de l'équipe (/api/…) ne sont JAMAIS mises en cache : elles sont privées et doivent rester à jour.
  * Augmenter les numéros de version pour tout vider.
  */
@@ -39,8 +39,9 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Images Data Dragon
-  if (url.hostname === "ddragon.leagueoflegends.com" && url.pathname.includes("/img/")) {
+  // Images Data Dragon et icônes CommunityDragon (fichiers figés par version)
+  if ((url.hostname === "ddragon.leagueoflegends.com" && url.pathname.includes("/img/"))
+    || (url.hostname === "raw.communitydragon.org" && url.pathname.includes("/game/assets/ux/minimap/icons/"))) {
     event.respondWith(ddragon(event, url));
     return;
   }
@@ -106,7 +107,7 @@ async function ddragon(event, url) {
   const hit = await cache.match(url.href);
   if (hit) return hit;
   try {
-    // Requête CORS (Data Dragon l'autorise) : réponse lisible, donc stockable sans gonfler le quota.
+    // Requête CORS (Data Dragon et CommunityDragon l'autorisent) : réponse lisible, donc stockable sans gonfler le quota.
     const res = await fetch(url.href, { mode: "cors", credentials: "omit" });
     if (res.ok) event.waitUntil(cache.put(url.href, res.clone()).then(() => trim(cache, MAX_IMG)));
     return res;

@@ -1,4 +1,6 @@
-/** Icônes SVG reprises de la v60. */
+/** Icônes SVG reprises de la v60, et icônes des objectifs de la Faille. */
+import { useState } from "react";
+import { objIcon, type ObjKind } from "../lib/objIcons";
 import type { Side } from "../lib/types";
 
 // Icônes de position du client League of Legends (fichiers position-*.svg du client, via CommunityDragon).
@@ -46,5 +48,64 @@ export function Tkd({ k, d, a, side }: { k: number; d: number; a?: number | null
       <span className="kc d" title="Morts"><svg viewBox="0 0 24 24" fill="currentColor">{DEATH}</svg>{d}</span>
       {a == null ? null : <span className="kc a" title="Assistances"><svg viewBox="0 0 24 24" fill="currentColor">{ASSIST}</svg>{a}</span>}
     </span>
+  );
+}
+
+// ------------------------------------------------------------------ objectifs de la Faille
+// Dessins de secours (boîte 24×24, couleur = currentColor), affichés si l'icône officielle ne charge pas.
+const MONSTER = "M12 3C7 3 4 7.5 4 12c0 3 1.2 5.5 3 7l1.5-3 2 2.5L12 16l1.5 2.5 2-2.5L17 19c1.8-1.5 3-4 3-7 0-4.5-3-9-8-9zm-3 8.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm6 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z";
+const OBJ_GLYPH: Record<ObjKind, JSX.Element> = {
+  kill: KILL,
+  dragon: <path d="M12 2c1 3.5 5 5.5 5 10.5A5 5 0 0 1 7 12.5c0-2.4 1.4-4 2.6-5.3.3 1.8 1.2 2.8 2.4 3.3C11.4 8 11.5 5 12 2z" />,
+  baron: <path fillRule="evenodd" d={MONSTER} />,
+  atakhan: <path fillRule="evenodd" d={MONSTER} />,
+  herald: <path fillRule="evenodd" d="M12 5C6.5 5 3 12 3 12s3.5 7 9 7 9-7 9-7-3.5-7-9-7zm0 10.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />,
+  grubs: <g><circle cx="7" cy="9" r="3.4" /><circle cx="17" cy="9" r="3.4" /><circle cx="12" cy="17" r="3.4" /></g>,
+  tower: <path d="M7 3h2.5v2H11V3h2v2h1.5V3H17v5l-1.6 1.6L16 21H8l.6-11.4L7 8z" />,
+  inhib: <path fillRule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4.5 5.5 5.5-5.5 5.5L6.5 12z" />,
+  nexus: <path fillRule="evenodd" d="M9 2h6v4.2l2.8-2.8 2.8 2.8L17.8 9H22v6h-4.2l2.8 2.8-2.8 2.8-2.8-2.8V22H9v-4.2l-2.8 2.8-2.8-2.8L6.2 15H2V9h4.2L3.4 6.2l2.8-2.8L9 6.2zm3 6.5L8.5 12l3.5 3.5 3.5-3.5z" />,
+};
+
+/** Adresses d'icônes qui n'ont pas chargé : on passe directement au dessin pour les suivantes. */
+const broken = new Set<string>();
+
+function useObjSrc(src: string | null) {
+  const [, redraw] = useState(0);
+  const ok = !!src && !broken.has(src);
+  const fail = () => { if (src) { broken.add(src); redraw((n) => n + 1); } };
+  return { ok, fail };
+}
+
+/**
+ * Icône d'un objectif (dragon par élément, Baron, Héraut, larves, Atakhan, tourelle, inhibiteur, Nexus, kill),
+ * dans du HTML. Icône officielle du jeu, ou dessin SVG si elle ne charge pas.
+ * `color` : teinte du dessin de secours (par défaut celle de l'objectif ; "currentColor" pour suivre le texte).
+ */
+export function ObjIcon({ kind, sub, size = 16, color, title, cls = "" }: {
+  kind: ObjKind; sub?: string; size?: number; color?: string; title?: string; cls?: string;
+}) {
+  const ic = objIcon(kind, sub);
+  const { ok, fail } = useObjSrc(ic.src);
+  const t = title ?? ic.label;
+  // title="" : icône décorative (le texte à côté dit déjà ce que c'est).
+  if (ok) return <img className={"obj-ic " + cls} src={ic.src!} width={size} height={size} alt={t} title={t || undefined} loading="lazy" decoding="async" onError={fail} />;
+  return (
+    <svg className={"obj-ic " + cls} viewBox="0 0 24 24" width={size} height={size} fill="currentColor" style={{ color: color || ic.color }}
+      {...(t ? { role: "img", "aria-label": t } : { "aria-hidden": true })}>
+      {t && <title>{t}</title>}
+      {OBJ_GLYPH[kind]}
+    </svg>
+  );
+}
+
+/** Même icône, à placer dans un <svg> : centrée sur (0, 0), `size` unités de côté. */
+export function ObjImage({ kind, sub, size = 16, color }: { kind: ObjKind; sub?: string; size?: number; color?: string }) {
+  const ic = objIcon(kind, sub);
+  const { ok, fail } = useObjSrc(ic.src);
+  if (ok) return <image href={ic.src!} x={-size / 2} y={-size / 2} width={size} height={size} onError={fail} />;
+  return (
+    <g transform={`translate(${-size / 2} ${-size / 2}) scale(${size / 24})`} fill="currentColor" style={{ color: color || ic.color }}>
+      {OBJ_GLYPH[kind]}
+    </g>
   );
 }

@@ -5,8 +5,12 @@
 import { fD, nf, plural } from "../lib/format";
 import { leadAt, objectiveRows } from "../lib/objectives";
 import type { Game } from "../lib/types";
+import type { ObjKind } from "../lib/objIcons";
 import { Figures } from "./Figures";
+import { ObjIcon } from "./icons";
 
+/** Icône de chaque ligne (Premier sang = kill, Première tourelle = tourelle…). */
+const ICON: Record<string, ObjKind> = { fb: "kill", fd: "dragon", grubs: "grubs", herald: "herald", ft: "tower", fbaron: "baron" };
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) : null);
 const k = (v: number) => (Math.abs(v) >= 1000 ? `${v < 0 ? "−" : "+"}${(Math.abs(v) / 1000).toFixed(1).replace(".", ",")} k` : fD(Math.round(v)));
 
@@ -49,7 +53,7 @@ export function ObjectivesCard({ games }: { games: Game[] }) {
             const v = pct(r.us, r.n)!;
             return (
               <div key={r.key} className="ob-r" role="row">
-                <b role="cell">{r.label}</b>
+                <b role="cell" className="ob-n">{ICON[r.key] && <ObjIcon kind={ICON[r.key]} size={18} title="" color={ICON[r.key] === "kill" ? "var(--mut)" : undefined} />}{r.label}</b>
                 <span role="cell" className="ob-p">
                   <span className="pp-bar wrb" style={{ "--c": v >= 50 ? "var(--ok)" : "var(--ko)" } as React.CSSProperties}><i style={{ width: v + "%" }} /></span>
                   <b>{v} %</b><small className="mut">{r.us}/{r.n}</small>

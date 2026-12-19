@@ -4,13 +4,11 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { Game, GameEvent } from "../lib/types";
+import { objIcon, objKind } from "../lib/objIcons";
 import { Figures } from "./Figures";
+import { ObjIcon, ObjImage } from "./icons";
 
 const BLUE = "var(--blue)", RED = "var(--red)";
-const DRAKE: Record<string, [string, string]> = {
-  FIRE: ["Infernal", "#f97316"], WATER: ["Océan", "#3b82f6"], AIR: ["Nuages", "var(--mut)"], EARTH: ["Montagne", "#b45309"],
-  HEXTECH: ["Hextech", "#22d3ee"], CHEMTECH: ["Chimtech", "#84cc16"], ELDER: ["Ancestral", "var(--gold)"],
-};
 const LANE: Record<string, string> = { TOP: "Top", MID: "Mid", BOT: "Bot" };
 const TIER: Record<string, string> = { OUTER: "T1", INNER: "T2", BASE: "T3", NEXUS: "Nexus" };
 const OBJ_LABEL: Record<string, string> = { dragon: "Dragon", grubs: "Larves du Néant", herald: "Héraut", baron: "Baron Nashor", atakhan: "Atakhan", tower: "Tourelle", inhib: "Inhibiteur" };
@@ -19,24 +17,16 @@ const OBJ_ORDER = ["dragon", "grubs", "herald", "baron", "atakhan", "tower", "in
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t) % 60).padStart(2, "0")}`;
 
 function objName(e: GameEvent) {
-  if (e.k === "dragon") return `Dragon ${DRAKE[e.sub || ""]?.[0] || ""}`.trim();
+  if (e.k === "dragon") return objIcon("dragon", e.sub).label;
   if (e.k === "tower") { const [l, t] = (e.sub || "").split("|"); return `Tourelle ${LANE[l] || l || ""} ${TIER[t] || ""}`.trim(); }
   if (e.k === "inhib") return `Inhibiteur ${LANE[e.sub || ""] || ""}`.trim();
   return OBJ_LABEL[e.k] || e.k;
 }
 
-/** Glyphe d'objectif dans une boîte 24×24. */
-function Glyph({ k, sub }: { k: string; sub?: string }) {
-  const fill = k === "dragon" ? DRAKE[sub || ""]?.[1] || "var(--fg)" : "var(--fg)";
-  switch (k) {
-    case "dragon": return <path style={{ fill }} d="M12 2c1 3.5 5 5.5 5 10.5A5 5 0 0 1 7 12.5c0-2.4 1.4-4 2.6-5.3.3 1.8 1.2 2.8 2.4 3.3C11.4 8 11.5 5 12 2z" />;
-    case "baron": case "atakhan": return <path fill={k === "baron" ? "var(--lilac)" : "var(--red)"} fillRule="evenodd" d="M12 3C7 3 4 7.5 4 12c0 3 1.2 5.5 3 7l1.5-3 2 2.5L12 16l1.5 2.5 2-2.5L17 19c1.8-1.5 3-4 3-7 0-4.5-3-9-8-9zm-3 8.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm6 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" />;
-    case "herald": return <path fill="var(--lilac)" fillRule="evenodd" d="M12 5C6.5 5 3 12 3 12s3.5 7 9 7 9-7 9-7-3.5-7-9-7zm0 10.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />;
-    case "grubs": return <g fill="var(--lilac)"><circle cx="7" cy="9" r="3.4" /><circle cx="17" cy="9" r="3.4" /><circle cx="12" cy="17" r="3.4" /></g>;
-    case "tower": return <path style={{ fill }} d="M7 3h2.5v2H11V3h2v2h1.5V3H17v5l-1.6 1.6L16 21H8l.6-11.4L7 8z" />;
-    case "inhib": return <path fill="var(--gold)" d="M12 2l6 4.5v11L12 22l-6-4.5v-11z" />;
-    default: return <circle cx="12" cy="12" r="5" style={{ fill }} />;
-  }
+/** Icône d'un objectif dans le graphique (icône officielle, ou dessin si elle ne charge pas). */
+function Mark({ k, sub }: { k: string; sub?: string }) {
+  const kind = objKind(k);
+  return kind ? <ObjImage kind={kind} sub={sub} size={15} /> : <circle r="3" fill="var(--fg)" />;
 }
 
 interface Tip { x: number; y: number; lines: { c?: string; t: string }[] }
@@ -167,7 +157,7 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
                     <g key={k} className="flow-o" style={{ transform: `translate(${px}px, ${cy}px)` }}
                       onMouseEnter={() => show(px, cy, [{ c: col, t: `${mmss(m.e.t)} · ${objName(m.e)}` }, { t: m.e.us ? team : opp }])}>
                       <circle r="9.5" fill="var(--pn)" stroke={col} strokeWidth="1.6" />
-                      <g transform="translate(-6.5 -6.5) scale(.54)"><Glyph k={m.e.k} sub={m.e.sub} /></g>
+                      <Mark k={m.e.k} sub={m.e.sub} />
                     </g>
                   );
                 })}
@@ -193,7 +183,7 @@ export function GameFlow({ g, team, opp }: { g: Game; team: string; opp: string 
         <span className="sep" />
         {present.map((k) => (
           <span key={k} className="flow-lgo">
-            <svg viewBox="0 0 24 24" width="14" height="14"><Glyph k={k} sub={k === "dragon" ? objs.find((e) => e.k === "dragon")?.sub : undefined} /></svg>{OBJ_LABEL[k]}
+            <ObjIcon kind={objKind(k)!} sub={k === "dragon" ? objs.find((e) => e.k === "dragon")?.sub : undefined} size={16} title="" />{OBJ_LABEL[k]}
           </span>
         ))}
       </div>
