@@ -1671,8 +1671,23 @@ td.best, td b { font-weight: 600; }
 
 /* Objectifs du moment (onglet Objectifs, résumé du tableau de bord, profil du joueur) */
 .oj-i { margin: 4px 0 12px; font-size: 13.5px; }
-.oj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-items: start; }
-.oj-grid > .card { margin: 0; }
+/* Joueurs côte à côte : une colonne chacun (--n colonnes), même hauteur, saisie alignée en bas */
+.oj-grid { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 10px; align-items: stretch; margin-top: 12px; }
+.oj-grid > .card { margin: 0; padding: 12px; display: flex; flex-direction: column; min-width: 0; }
+.oj-grid .oj-ph { gap: 6px; }
+.oj-grid .oj-ph h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oj-grid .oj-ph > .small { flex: none; font-size: 11.5px; }
+.oj-grid .oj-it { align-items: flex-start; gap: 6px; padding: 6px 6px 6px 9px; }
+.oj-grid .oj-t b { font-size: 13px; }
+.oj-grid .oj-a { flex-direction: column; gap: 3px; }
+.oj-grid .oj-a button { width: 24px; height: 24px; font-size: 12px; }
+.oj-grid .oj-add { margin-top: auto; }
+.oj-plus { flex: none; width: 34px; padding: 0; font-size: 18px; font-weight: 700; line-height: 1; }
+.oj-grid .cg-line { gap: 6px; }
+.oj-grid .cg-line .oj-k { flex-basis: 100%; }
+@media (max-width: 1100px) {
+  .oj-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+}
 .oj-p.wide { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--co) 28%, var(--bd)); }
 .oj-ph { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .oj-ph h3 { margin: 0; font-size: 15px; }
@@ -1689,7 +1704,7 @@ td.best, td b { font-weight: 600; }
 .oj-a button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: 4px; font-size: 13px; font-weight: 800; }
 .oj-ok:hover { color: var(--ok); border-color: var(--ok); }
 .oj-x:hover { color: var(--ko); border-color: var(--ko); }
-.oj-ed { flex: 1; display: flex; gap: 6px; }
+.oj-ed { flex: 1; min-width: 0; display: flex; gap: 6px; }
 .oj-ed input { flex: 1; min-width: 0; }
 .oj-add { display: flex; gap: 6px; }
 .oj-add input { flex: 1; min-width: 0; }

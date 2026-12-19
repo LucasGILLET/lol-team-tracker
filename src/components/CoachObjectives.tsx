@@ -2,7 +2,7 @@
  * Objectifs du moment : ce que le coach demande de travailler, à l'équipe et à chaque joueur.
  * Le coach les fixe, les marque atteints ou les abandonne ; tout le monde les voit (profil du joueur).
  */
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useApp } from "../lib/ctx";
 import { api } from "../lib/api";
 import { fd, isoD, plural } from "../lib/format";
@@ -50,8 +50,9 @@ export function ObjectivesBoard({ after }: { after?: ReactNode }) {
   return (
     <>
       <p className="mut oj-i">Ce que tu demandes de travailler en ce moment, à l’équipe et à chaque joueur. Chaque joueur voit les siens et ceux de l’équipe sur son profil.</p>
-      <div className="oj-grid">
-        <Panel target="team" title="Équipe" icon={<NavIcon tab="home" />} list={byTarget(active, "team")} wide />
+      <Panel target="team" title="Équipe" icon={<NavIcon tab="home" />} list={byTarget(active, "team")} wide />
+      {/* Les joueurs côte à côte, une colonne chacun (dans l'ordre des postes), pour comparer d'un coup d'œil. */}
+      <div className="oj-grid" style={{ "--n": Math.min(6, Math.max(1, roster.length)) } as CSSProperties}>
         {roster.map((p) => <Panel key={p.id} target={p.id} title={p.name} icon={<RoleIcon role={p.role} />} list={byTarget(active, p.id)} player={p} />)}
       </div>
       {closed.length > 0 && (
@@ -76,8 +77,10 @@ function Panel({ target, title, icon, list, wide, player }: { target: string; ti
       <form className="oj-add" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <input value={txt} onChange={(e) => setTxt(e.target.value)} maxLength={300}
           placeholder={target === "team" ? "Ex. : jouer autour des drakes, mieux préparer les drafts" : "Ex. : moins mourir avant 10 min"}
+          title={target === "team" ? undefined : "Ex. : moins mourir avant 10 min"}
           aria-label={`Nouvel objectif pour ${title}`} />
-        <button type="submit" disabled={!txt.trim()}>Ajouter</button>
+        {wide ? <button type="submit" disabled={!txt.trim()}>Ajouter</button>
+          : <button type="submit" className="oj-plus" disabled={!txt.trim()} title="Ajouter" aria-label={`Ajouter l’objectif pour ${title}`}>+</button>}
       </form>
       {player && <ChampGoalLine player={player} />}
     </section>
